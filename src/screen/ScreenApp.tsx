@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Maximize, Volume2 } from "lucide-react";
+import type { PublicView } from "../../shared/types";
+import { roomMediaUrl } from "../lib/api";
+import { emit, useNow, useRoomView } from "../lib/socket";
+import { Stage, type StageModel } from "../components/Stage";
+
+export function stageModelFromPublic(v: PublicView, now: number): StageModel {
+  const view = v.view;
+  const qid = view.type === "item" || view.type === "reveal" ? view.questionId : null;
+  const question = qid !== null ? (v.questions[qid] ?? null) : null;
+  const sectionId = view.type === "section" || view.type === "locked" || view.type === "answers" ? view.sectionId : (question?.sectionId ?? null);
+  const section = v.sections.find((s) => s.id === sectionId) ?? null;
+  const round = view.type === "round" ? v.rounds.find((r) => r.id === view.roundId) : null;
+  return {
+    code: v.code,
+    editionTitle: v.editionTitle,
+    joinUrl: v.joinUrl,
+    view,
+    question,
+    section,
+    sectionIntro: v.sectionIntro,
+    roundTitle: round?.title ?? null,
+    roundSections: round ? v.sections.filter((s) => s.roundId === round.id) : [],
+    scoreboard: v.scoreboard,
+    teamCount: v.teams.length,
+    teamNames: v.teams.map((t) => t.name),
+    timerLeft: v.timer ? Math.max(0, Math.ceil((v.timer.endsAt - now) / 1000)) : null,
+    playingAudio: false,
+    bonusValue: v.rules.bonusValue,
+    presenter: v.rules.presenter ?? "marisol",
+  };
+}
+
+export function ScreenApp({ code }: { code: string }) {
+  const join = useCallback(() => emit("screen:join", { code }), [code]);
+  const { view, connected, error, closed } = useRoomView<PublicView>(join);
+  const now = useNow(view?.serverNow);
+  const [armed, setArmed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [active, setActive] = useState<{ id: number; kind: "video" | "audio" } | null>(null);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+
+  const mediaUrl = useCallback((id: number) => roomMediaUrl(code, id), [code]);
+
+  // Apply host media commands (play/pause/stop) to the matching element.
+  const lastSeq = useRef(0);
+  useEffect(() => {
+    const cmd = view?.media;
+    if (!cmd || cmd.seq === lastSeq.current) {
+      if (!cmd && active) setActive(null);
+      return;
+    }
+    lastSeq.current = cmd.seq;
+    const playable = Object.values(view.questions).flatMap((q) => q.playable).find((p) => p.mediaId === cmd.mediaId);
+    const kind = playable?.kind ?? "video";
+    if (cmd.action === "stop") {
+      videoRef.current?.pause();
+      audioRef.current?.pause();
+      setActive(null);
+      setAudioPlaying(false);
+      return;
+    }
+    setActive({ id: cmd.mediaId, kind });
+    requestAnimationFrame(() => {
+      const el = kind === "video" ? videoRef.current : audioRef.current;
+      if (!el) return;
+      if (cmd.action === "play") void el.play().catch(() => setArmed(false));
+      else el.pause();
+    });
+  }, [view?.media?.seq, view?.media, view?.questions, active]);
+
+  // A song or clip belongs to its question: moving on (or resetting) silences it.
+  const shownMedia = view ? Object.values(view.questions).flatMap((q) => q.playable.map((p) => p.mediaId)) : [];
+  const stale = active !== null && !shownMedia.includes(active.id);
+  useEffect(() => {
+    if (!stale) return;
+    videoRef.current?.pause();
+    audioRef.current?.pause();
+    setActive(null);
+    setAudioPlaying(false);
+  }, [stale]);
+
+  const model = useMemo(() => (view ? { ...stageModelFromPublic(view, now), playingAudio: audioPlaying } : null), [view, now, audioPlaying]);
+
+  if (closed) return <Center>Soba je zatvorena.</Center>;
+  if (error && !view) return <Center>{error}</Center>;
+  if (!model) return <Center>Povezivanje sa sobom {code}…</Center>;
+
+  return (
+    <div className="fixed inset-0 bg-black">
+      <div className="relative mx-auto h-full max-h-screen" style={{ aspectRatio: "16 / 9", maxWidth: "100vw" }}>
+        <Stage m={model} mediaUrl={mediaUrl} qrUrl={`/api/rooms/${code}/qr.svg`} />
+        {active?.kind === "video" && (
+          <video
+            ref={videoRef}
+            key={active.id}
+            src={mediaUrl(active.id)}
+            className="absolute inset-0 h-full w-full bg-black object-contain"
+            playsInline
+            preload="auto"
+            onEnded={() => setActive(null)}
+          />
+        )}
+        {active?.kind === "audio" && (
+          <audio
+            ref={audioRef}
+            key={active.id}
+            src={mediaUrl(active.id)}
+            preload="auto"
+            onPlay={() => setAudioPlaying(true)}
+            onPause={() => setAudioPlaying(false)}
+            onEnded={() => {
+              setAudioPlaying(false);
+              setActive(null);
+            }}
+          />
+        )}
+      </div>
+      {!connected && <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-mat px-4 py-1 text-sm">Veza prekinuta — ponovo se povezujem…</div>}
+      {!armed && (
+        <button
+          className="absolute inset-0 grid place-items-center bg-black/70 text-chalk"
+          onClick={() => {
+            setArmed(true);
+            void document.documentElement.requestFullscreen?.().catch(() => {});
+          }}
+        >
+          <span className="flex flex-col items-center gap-4 rounded-2xl bg-bottle px-10 py-8">
+            <span className="flex gap-3 text-brass">
+              <Volume2 className="h-10 w-10" aria-hidden />
+              <Maximize className="h-10 w-10" aria-hidden />
+            </span>
+            <span className="font-sign text-4xl font-black">Uključi ekran</span>
+            <span className="max-w-sm text-center text-chalk-dim">Klik omogućava zvuk i video i prebacuje na ceo ekran. Uradite to jednom na računaru povezanom sa TV-om.</span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Center({ children }: { children: React.ReactNode }) {
+  return <div className="board grid h-full place-items-center p-8 text-center font-sign text-4xl font-bold">{children}</div>;
+}

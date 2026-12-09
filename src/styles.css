@@ -1,0 +1,339 @@
+@import "tailwindcss";
+@import "@fontsource/big-shoulders-display/700";
+@import "@fontsource/big-shoulders-display/900";
+@import "@fontsource/atkinson-hyperlegible/400";
+@import "@fontsource/atkinson-hyperlegible/700";
+
+/* Stage lobby: stack only in a portrait box; any 16:9 stage scales as a whole. */
+@custom-variant portrait-box (@container (orientation: portrait));
+
+@theme {
+  /* Neon night by the sea: the token names are the app's original ones (bottle = background,
+     brass = main accent, chalk = text, moss = correct, mat = wrong); the values are the theme. */
+  --color-bottle: #1a0b33;
+  --color-bottle-deep: #0d0520;
+  --color-felt: #2b1257;
+  --color-walnut: #170a2e;
+  --color-chalk: #fff3f8;
+  --color-chalk-dim: #c7b6e2;
+  --color-brass: #ff4fa3;
+  --color-brass-deep: #c2186f;
+  --color-mat: #ff5a4f;
+  --color-moss: #35e0b8;
+  --color-neon: #39e6ff;
+  --color-sunset: #ffb347;
+  --font-sign: "Big Shoulders Display", "Arial Narrow", sans-serif;
+  --font-body: "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--color-bottle-deep);
+  color: var(--color-chalk);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-brass);
+  outline-offset: 2px;
+}
+/* Fields already turn brass on focus: a soft glow instead of a second ring. */
+.field:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px rgb(217 164 65 / 0.22);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Component classes sit in the components layer so Tailwind utilities on the same element win. */
+@layer components {
+  /* Faint chalk-board grain on large surfaces. */
+  .board {
+    background-color: var(--color-bottle);
+    background-image:
+      radial-gradient(ellipse 90% 45% at 50% 112%, rgb(255 79 163 / 0.32), transparent 70%),
+      radial-gradient(ellipse 60% 40% at 50% 104%, rgb(255 179 71 / 0.18), transparent 70%),
+      radial-gradient(ellipse at 12% 0%, rgb(57 230 255 / 0.1), transparent 55%),
+      linear-gradient(180deg, #110524 0%, #1a0b33 55%, #2a0c42 100%);
+  }
+
+  /* The beer-mat disc used for question numbers. */
+  .coaster {
+    display: grid;
+    place-items: center;
+    border-radius: 9999px;
+    /* Takes the colour of the running section when one is set (--section), brass otherwise. */
+    --coaster: var(--section, var(--color-brass));
+    /* A neon ring sign: dark disc, glowing tube edge and glowing number. */
+    background: rgb(13 5 32 / 0.85);
+    border: 0.07em solid var(--coaster);
+    color: var(--coaster);
+    font-family: var(--font-sign);
+    font-weight: 900;
+    line-height: 1;
+    text-shadow: 0 0 0.25em var(--coaster);
+    box-shadow:
+      0 0 0.35em color-mix(in srgb, var(--coaster) 70%, transparent),
+      inset 0 0 0.3em color-mix(in srgb, var(--coaster) 45%, transparent);
+  }
+
+  /* The app's card: felt green with a hairline edge, used for every panel in the host screens. */
+  .panel {
+    border-radius: 1rem;
+    border: 1px solid rgb(255 243 248 / 0.1);
+    background: linear-gradient(160deg, rgb(43 18 87 / 0.72), rgb(26 11 51 / 0.62));
+    box-shadow: 0 10px 28px -14px rgb(0 0 0 / 0.6);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.6rem;
+    padding: 0.6rem 1rem;
+    font-weight: 700;
+    min-height: 2.75rem;
+    transition: background-color 120ms, transform 80ms;
+    cursor: pointer;
+  }
+  .btn:active {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-brass {
+    background: var(--color-brass);
+    color: var(--color-bottle-deep);
+    box-shadow: 0 0 18px -4px rgb(255 79 163 / 0.75);
+  }
+  .btn-brass:hover:not(:disabled) {
+    background: #ff6db4;
+  }
+  .btn-ghost {
+    background: rgb(255 243 248 / 0.08);
+    color: var(--color-chalk);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: rgb(255 243 248 / 0.16);
+  }
+  .btn-mat {
+    background: var(--color-mat);
+    color: var(--color-chalk);
+  }
+
+  .field {
+    width: 100%;
+    border-radius: 0.6rem;
+    background: var(--color-walnut);
+    border: 2px solid rgb(255 243 248 / 0.18);
+    color: var(--color-chalk);
+    padding: 0.7rem 0.85rem;
+    font-size: 1.05rem;
+  }
+  .field:focus {
+    border-color: var(--color-neon);
+    outline: none;
+  }
+
+  /* Neon sign lettering and a glowing tube edge. */
+  .neon-text {
+    color: var(--color-brass);
+    text-shadow:
+      0 0 0.06em #fff,
+      0 0 0.22em var(--color-brass),
+      0 0 0.6em rgb(255 79 163 / 0.7);
+  }
+  .neon-ring {
+    box-shadow:
+      0 0 0 2px var(--color-brass),
+      0 0 24px -2px var(--color-brass);
+  }
+  /* The brand title: 80s sunset gradient, slanted. */
+  .sunset-text {
+    background: linear-gradient(180deg, #ffe680 0%, #ffb347 38%, #ff4fa3 72%, #b14bff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 0.1em rgb(255 79 163 / 0.55));
+    transform: skewX(-7deg);
+    padding-inline: 0.06em;
+    /* Extend the clip box so descenders (g, j, y) are not cut off. */
+    padding-block-end: 0.18em;
+    margin-block-end: -0.18em;
+  }
+}
+
+/* Synth "floor" under the TV stage: a perspective grid fading into the glow. Decorative only. */
+.synth-floor {
+  position: absolute;
+  inset: auto -20% 0 -20%;
+  height: 34%;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(255 79 163 / 0.45) 2px, transparent 2px),
+    linear-gradient(90deg, rgb(255 79 163 / 0.45) 2px, transparent 2px);
+  background-size: 6% 18%;
+  transform: perspective(40cqh) rotateX(62deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, black 10%, transparent 90%);
+  opacity: 0.35;
+}
+
+.slide-stage {
+  container-type: inline-size;
+}
+
+/* A new question or a result arriving on a phone: one short, noticeable entrance. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop-in {
+  animation: pop-in 0.32s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* Result stamp on a revealed answer. */
+@keyframes stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.6) rotate(-8deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.95) rotate(-3deg);
+  }
+  100% {
+    transform: scale(1) rotate(-3deg);
+  }
+}
+.stamp {
+  animation: stamp 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* Inputs at 16px+ keep iOS from zooming the page on focus (layered, so text-* utilities still win). */
+@layer components {
+  @media (max-width: 640px) {
+    .field {
+      font-size: max(1rem, 1.05rem);
+    }
+  }
+}
+
+/* In-app confirm/prompt (components/Dialog.tsx). */
+.app-dialog::backdrop {
+  background: rgb(8 3 20 / 0.75);
+  backdrop-filter: blur(3px);
+}
+.app-dialog[open] {
+  animation: app-dialog-in 160ms ease-out;
+}
+@keyframes app-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-dialog[open] {
+    animation: none;
+  }
+}
+
+/* Winner confetti (Stage final table and the winning team's phone). */
+.confetti-piece {
+  position: absolute;
+  top: -6%;
+  width: var(--piece, 0.7rem);
+  height: calc(var(--piece, 0.7rem) * 1.6);
+  border-radius: 2px;
+  opacity: 0;
+  animation-name: confetti-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: 3;
+}
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translateY(0) rotate(0);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(var(--fall, 115cqh)) rotate(var(--spin));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
+
+/* TV hostess: gentle bob, blinking, talking mouth. */
+.host-bob {
+  animation: host-bob 3.2s ease-in-out infinite;
+}
+.host-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: host-blink 4.6s infinite;
+}
+.host-talk {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: host-talk 0.22s ease-in-out infinite alternate;
+}
+@keyframes host-bob {
+  50% {
+    transform: translateY(1.2%);
+  }
+}
+@keyframes host-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes host-talk {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .host-bob,
+  .host-blink,
+  .host-talk {
+    animation: none;
+  }
+}

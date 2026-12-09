@@ -1,0 +1,27 @@
+3D presenter models — Quaternius (https://quaternius.com), Public Domain (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+presenter-woman.glb  "Woman Casual"     https://poly.pizza/m/jpKRgGDxhk
+presenter-man.glb    "Beach Character"  https://poly.pizza/m/DojKLcO34E
+
+presenter-marisol.glb  "Beach Walking Girl" by imageto3dai (https://sketchfab.com/imageto3dai)
+  https://sketchfab.com/3d-models/beach-walking-girl-9b759f63d3934d2686a52768ceb93aa1
+  Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changes: geometry simplified, textures resized to 1024 px WebP, meshopt compression.
+
+presenter-rik.glb  "Nathan Animated 003 - Walking 3D Man" by Renderpeople (https://sketchfab.com/renderpeople)
+  https://sketchfab.com/3d-models/nathan-animated-003-walking-3d-man-143a2b1ea5eb4385ae90a73657aca3bc
+  Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changes: textures resized to 1024 px WebP, meshopt compression.
+
+In use since the "Gotičarka" / "Bajker" presenters (the files above are kept as alternatives):
+
+presenter-gothic.glb  "Moonlit Rebellion" by restore50 (https://sketchfab.com/restore50)
+  https://sketchfab.com/3d-models/moonlit-rebellion-6cec5a054dc146c1b0a63f91fcb8b8b9
+  Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changes: geometry simplified, textures resized to 1024 px WebP, meshopt compression.
+
+presenter-biker.glb  "Leather Biker with Skull Patch Jacket" by restore50 (https://sketchfab.com/restore50)
+  https://sketchfab.com/3d-models/leather-biker-with-skull-patch-jacket-894eccc59c3d40959434961c440c078f
+  Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changes: geometry simplified, textures resized to 1024 px WebP, meshopt compression.
