@@ -25,12 +25,12 @@ import {
   Unlock,
   Users,
 } from "lucide-react";
-import type { EditionFull, HostView, Presenter, PublicQuestion, QuestionFull, Step } from "../../shared/types";
+import type { EditionFull, HostView, Presenter, PublicQuestion, QuestionFull, ScoreboardSnapshot, Step } from "../../shared/types";
 import { savePresenter, savedPresenter } from "../lib/presenter";
 import { api, roomMediaUrl } from "../lib/api";
 import { emit, useNow, useRoomView } from "../lib/socket";
 import { fmtPoints } from "../lib/text";
-import { JokerMark, Stage, type StageModel } from "../components/Stage";
+import { JokerMark, medal, Stage, type StageModel } from "../components/Stage";
 import { HostHeader } from "./HostApp";
 import { askConfirm, askText } from "../components/Dialog";
 import { buildLookup, stepLabel, type Lookup } from "./steps";
@@ -174,6 +174,8 @@ export function Control({ code, navigate }: { code: string; navigate: (to: strin
               <Stage m={model} mediaUrl={(id) => roomMediaUrl(code, id)} qrUrl={`/api/rooms/${code}/qr.svg`} />
             </div>
           </div>
+
+          {model.view.type === "scores" && model.scoreboard && <PhoneBoard sb={model.scoreboard} />}
 
           {(behind || lockedQuestion) && !jumpStep && (
             <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-brass/15 p-3 ring-1 ring-brass/50">
@@ -1070,5 +1072,45 @@ function RevealAnswer({ q, current }: { q: QuestionFull | undefined; current: bo
       {q.bonusAnswer && <span className="block">Bonus: {q.bonusAnswer}</span>}
       {q.notes.length > 0 && <span className="block opacity-80">{q.notes.join(" ")}</span>}
     </span>
+  );
+}
+
+/** Phone-sized copy of the scoreboard now on TV: the TV preview is too small to read on a phone. */
+function PhoneBoard({ sb }: { sb: ScoreboardSnapshot }) {
+  return (
+    <section className="panel p-3 sm:p-4 xl:hidden" aria-label={sb.label}>
+      <h2 className="m-0 font-sign text-2xl leading-tight font-black">{sb.label}</h2>
+      <ol className="m-0 mt-3 flex flex-col gap-1.5 p-0">
+        {sb.rows.map((r) => {
+          const m = medal(r.rank);
+          const top = r.rank === 1;
+          return (
+            <li key={r.teamId} className={`flex list-none items-center gap-3 rounded-xl px-2.5 py-2 ${top ? "bg-brass/15 ring-2 ring-brass/60" : "bg-bottle-deep/50 ring-1 ring-chalk/10"}`}>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full font-sign text-xl font-black" style={{ background: m.bg, color: m.fg }}>
+                {r.rank}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block text-lg leading-tight font-bold wrap-break-word ${top ? "text-brass" : ""}`}>{r.name}</span>
+                {sb.roundTitles.length > 1 && (
+                  <span className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-chalk-dim tabular-nums">
+                    {sb.roundTitles.map((t) => (
+                      <span key={t.key} className="whitespace-nowrap">
+                        {t.title}: <b className="text-chalk">{fmtPoints(r.rounds[t.key])}</b>
+                      </span>
+                    ))}
+                  </span>
+                )}
+                {r.jokers.length > 0 && (
+                  <span className="block text-xs">
+                    <JokerMark jokers={r.jokers} />
+                  </span>
+                )}
+              </span>
+              <span className={`shrink-0 font-sign text-3xl font-black tabular-nums ${top ? "text-brass" : ""}`}>{fmtPoints(r.total)}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }

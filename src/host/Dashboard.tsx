@@ -199,6 +199,9 @@ interface EditionView {
   heading: string;
 }
 
+/** Series shown first on the dashboard, in this order (lowercase). */
+const SERIES_ORDER = ["kviz na slovo"];
+
 /** Editions grouped by series (dates stripped), newest number first inside a group. */
 function groupBySeries(editions: EditionSummary[]): [string, EditionView[]][] {
   const groups = new Map<string, EditionView[]>();
@@ -212,7 +215,12 @@ function groupBySeries(editions: EditionSummary[]): [string, EditionView[]][] {
     groups.set(series, list);
   }
   for (const list of groups.values()) list.sort((x, y) => Number(y.badge ?? -1) - Number(x.badge ?? -1));
-  return [...groups.entries()];
+  // Series listed here come first, in this order; the rest keep the server's order.
+  const rank = (series: string) => {
+    const i = SERIES_ORDER.indexOf(series.toLowerCase());
+    return i === -1 ? SERIES_ORDER.length : i;
+  };
+  return [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b));
 }
 
 function EditionGroup({

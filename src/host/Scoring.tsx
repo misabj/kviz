@@ -138,10 +138,22 @@ export function QuestionScoreCard({
         <span className="coaster h-9 w-9 shrink-0 text-base">{q.number ?? "•"}</span>
         <div className="min-w-0 flex-1">
           {title && <p className="m-0 text-xs text-chalk-dim">{title}</p>}
-          {/* The question, never the correct answer: players may see this screen. Answers are in the flow list. */}
           <h3 className="m-0 line-clamp-2 text-sm leading-snug font-bold text-chalk" title={stripNumber(q.text)}>
             {stripNumber(q.text).replace(/\s+/g, " ")}
           </h3>
+          {/* Correct answer for the host, to compare with the teams' answers below. */}
+          {q.answer && (
+            <p className="m-0 mt-1 text-sm leading-snug text-moss" title={q.answer}>
+              <span className="font-bold">Tačno: </span>
+              {q.answer.replace(/\s+/g, " ")}
+            </p>
+          )}
+          {q.bonusText && q.bonusAnswer && (
+            <p className="m-0 text-sm leading-snug text-brass" title={q.bonusAnswer}>
+              <span className="font-bold">Bonus: </span>
+              {q.bonusAnswer.replace(/\s+/g, " ")}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1 text-xs">
           <span className="rounded-full bg-chalk/10 px-2 py-0.5 tabular-nums">max {fmtPoints(q.maxPoints)}</span>

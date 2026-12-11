@@ -10,8 +10,9 @@ export default defineConfig({
     host: true,
     port: 5173,
     proxy: {
-      "/api": `http://localhost:${apiPort}`,
-      "/socket.io": { target: `http://localhost:${apiPort}`, ws: true },
+      // 127.0.0.1, not localhost: Node may resolve localhost to ::1, where another app can hold the port.
+      "/api": `http://127.0.0.1:${apiPort}`,
+      "/socket.io": { target: `http://127.0.0.1:${apiPort}`, ws: true },
     },
   },
   build: { outDir: "dist", emptyOutDir: true },

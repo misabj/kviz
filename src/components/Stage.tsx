@@ -361,7 +361,8 @@ function WithHostess({ who, mood, say, children }: { who: Presenter; mood: HostM
  * overflows: long questions, bonus lines and the revealed answer must all stay on screen, at any
  * screen size. Re-measured when the box resizes or the webfont arrives.
  */
-function useFitText(deps: unknown[]) {
+/** Scales `--fit` so the content fills its box: shrinks to fit, and grows up to `max` when there is room. */
+function useFitText(deps: unknown[], max = 1) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -386,10 +387,10 @@ function useFitText(deps: unknown[]) {
       return need <= el.clientHeight + 1 && !wide && !tooTall;
     };
     const measure = () => {
-      el.style.setProperty("--fit", "1");
+      el.style.setProperty("--fit", String(max));
       if (fits()) return;
       let lo = 0.25;
-      let hi = 1;
+      let hi = max;
       for (let i = 0; i < 9; i++) {
         const mid = (lo + hi) / 2;
         el.style.setProperty("--fit", String(mid));
@@ -527,8 +528,10 @@ function ScoreBody({ sb }: { sb: ScoreboardSnapshot }) {
   const rows = sb.rows;
   const final = isFinalBoard(sb) && rows.length > 0;
   const winners = rows.filter((r) => r.rank === 1);
-  const listRef = useFitText([sb.publishedAt, rows.length, final]);
-  const cols = `calc(6*var(--u)) minmax(0,1fr) ${sb.roundTitles.map(() => "calc(10*var(--u))").join(" ")} calc(11*var(--u))`;
+  // Few teams leave the board mostly empty: let rows grow (up to 1.9×) so names and points stay readable,
+  // also in the small TV preview on the host's phone.
+  const listRef = useFitText([sb.publishedAt, rows.length, final], 1.9);
+  const cols = `calc(6*var(--u)*var(--fit,1)) minmax(0,1fr) ${sb.roundTitles.map(() => "calc(10*var(--u)*var(--fit,1))").join(" ")} calc(11*var(--u)*var(--fit,1))`;
   return (
     <div className="relative flex h-full min-h-0 flex-col px-[5cqw] pt-(--u) pb-[calc(4*var(--u))]">
       {final && <Confetti piece="calc(1.3*var(--u))" />}
@@ -555,7 +558,7 @@ function ScoreBody({ sb }: { sb: ScoreboardSnapshot }) {
           </div>
         )}
         <div ref={listRef} role="list" aria-label={sb.label} className="flex min-h-0 flex-col gap-(--u) overflow-hidden tabular-nums">
-          <div aria-hidden className="grid items-end gap-x-[1.2cqw] px-[1.5cqw] text-chalk-dim" style={{ gridTemplateColumns: cols, fontSize: "calc(2.4*var(--u) * var(--fit, 1))" }}>
+          <div aria-hidden className="grid items-end gap-x-[1.2cqw] px-[1.5cqw] text-chalk-dim" style={{ gridTemplateColumns: cols, fontSize: "calc(2.4*var(--u) * min(var(--fit, 1), 1.25))" }}>
             <span />
             <span>Ekipa</span>
             {sb.roundTitles.map((t) => (
