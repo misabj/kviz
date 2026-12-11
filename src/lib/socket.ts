@@ -6,7 +6,8 @@ export type AckResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok: 
 let shared: Socket | null = null;
 
 export function getSocket(): Socket {
-  if (!shared) shared = io({ transports: ["websocket", "polling"], reconnectionDelay: 500, reconnectionDelayMax: 3000 });
+  // tryAllTransports: fall back to HTTP polling where a proxy blocks WebSocket (e.g. shared cPanel hosting).
+  if (!shared) shared = io({ transports: ["websocket", "polling"], tryAllTransports: true, reconnectionDelay: 500, reconnectionDelayMax: 3000 });
   return shared;
 }
 
