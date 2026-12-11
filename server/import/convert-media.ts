@@ -7,7 +7,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { mediaDir } from "../config.ts";
+import { mediaDir, mediaFile, mediaRelPath } from "../config.ts";
 import { db } from "../db/db.ts";
 import type { PlayableMedia } from "../../shared/types.ts";
 
@@ -47,8 +47,8 @@ function main(): void {
   for (const [i, m] of rows.entries()) {
     const video = m.kind === "video";
     const ext = video ? "mp4" : "mp3";
-    const src = path.join(mediaDir(), m.rel_path);
-    const rel = path.join(m.sha256.slice(0, 2), `${m.sha256}.${ext}`);
+    const src = mediaFile(m.rel_path);
+    const rel = mediaRelPath(m.sha256, ext);
     const dst = path.join(mediaDir(), rel);
     if (!fs.existsSync(src)) {
       console.warn(`  [${i + 1}/${rows.length}] nedostaje izvorni fajl za medij ${m.id}, preskačem.`);

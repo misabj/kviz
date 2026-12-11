@@ -64,6 +64,16 @@ export function mediaDir(): string {
   return path.join(config.dataDir, "media");
 }
 
+/** Relative media path as stored in the DB: always "/"-separated, so the data works on Windows and Linux. */
+export function mediaRelPath(sha: string, ext: string): string {
+  return path.posix.join(sha.slice(0, 2), `${sha}.${ext}`);
+}
+
+/** Absolute path of a stored media file; accepts rows written with Windows "\" separators. */
+export function mediaFile(relPath: string): string {
+  return path.join(mediaDir(), ...relPath.split(/[\\/]/));
+}
+
 /** Base address phones and the TV use: PUBLIC_URL when set, otherwise the LAN address and port. */
 export function publicBase(): string {
   return config.publicUrl || `http://${config.publicHost}:${config.port}`;

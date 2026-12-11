@@ -5,7 +5,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { stripDates } from "../../shared/display.ts";
 import type { Attachment, PlayableMedia, SlideElement, SlideLayout } from "../../shared/types.ts";
-import { mediaDir } from "../config.ts";
+import { mediaDir, mediaRelPath } from "../config.ts";
 import { json, nowIso, tx } from "../db/db.ts";
 import { buildVariants } from "../game/matching.ts";
 import { readNotesLines, parseNotes, rulesFromNotes, type RuleDraft } from "./notes.ts";
@@ -105,7 +105,7 @@ class MediaStore {
     }
     const e = ext.toLowerCase();
     const info = MIME[e] ?? { mime: "application/octet-stream", kind: "image" as const, supported: false };
-    const rel = path.join(sha.slice(0, 2), `${sha}.${e}`);
+    const rel = mediaRelPath(sha, e);
     const abs = path.join(mediaDir(), rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     if (!fs.existsSync(abs)) fs.writeFileSync(abs, bytes);

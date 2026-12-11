@@ -4,7 +4,7 @@ import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import QRCode from "qrcode";
 import { z } from "zod";
-import { config, mediaDir } from "../config.ts";
+import { config, mediaFile } from "../config.ts";
 import { db } from "../db/db.ts";
 import { invalidateEdition, listEditions, loadEdition } from "../game/edition.ts";
 import { closeRoom, createRoom, getRoom, joinUrl, listRooms, mediaAllowedForRoom, refreshRoomsForEdition } from "../game/room.ts";
@@ -218,7 +218,7 @@ function sendMedia(res: Response, mediaId: number): void {
     res.status(404).end();
     return;
   }
-  const abs = path.join(mediaDir(), row.rel_path);
+  const abs = mediaFile(row.rel_path);
   res.setHeader("Cache-Control", "private, max-age=86400");
   res.sendFile(abs, { headers: { "Content-Type": row.mime } });
 }
