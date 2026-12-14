@@ -69,7 +69,13 @@ export function parseNotes(lines: string[], sectionNames: string[]): ParsedNotes
       }
     }
     const num = leadingNumber(line) ?? /^(\d{1,2})\.\s*PITANJE/i.exec(line)?.[1] ?? null;
-    if (current && num) {
+    // "PESMA BROJ 9 …" is about the music section, whatever heading it was written under.
+    const music = /^\s*(PESMA|PJESMA|ПЕСМА)\b/iu.test(line) ? [...keys.keys()].find((x) => x.includes("MUZIK")) : undefined;
+    if (music && num) {
+      const m = res.questionNotes.get(music) ?? new Map<string, string[]>();
+      m.set(num, [...(m.get(num) ?? []), line]);
+      res.questionNotes.set(music, m);
+    } else if (current && num) {
       const m = res.questionNotes.get(current) ?? new Map<string, string[]>();
       m.set(num, [...(m.get(num) ?? []), line]);
       res.questionNotes.set(current, m);

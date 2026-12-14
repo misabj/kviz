@@ -261,7 +261,7 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
 
   // Notes.
   const noteLines = files.notes ? readNotesLines(files.notes) : [];
-  if (!files.notes) issues.push({ kind: "rule", severity: "warning", target: null, message: "Izdanje nema Napomene — pravila bodovanja su podrazumevana.", source: null });
+  if (!files.notes) issues.push({ kind: "rule", severity: "info", target: null, message: "Izdanje nema Napomene — pravila bodovanja su podrazumevana.", source: null });
   const notes = parseNotes(noteLines, names);
   const ruleDrafts: RuleDraft[] = rulesFromNotes(noteLines);
   ruleDrafts.push({

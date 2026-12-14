@@ -10,6 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS: { version: number; file: string }[] = [
   { version: 1, file: "schema.sql" },
   { version: 2, file: "002-retired-questions.sql" },
+  { version: 3, file: "003-missing-notes-info.sql" },
 ];
 
 let instance: DatabaseSync | null = null;
