@@ -243,13 +243,16 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
   const jokerSlide = allPreamble.find((s) => /DŽOKER|DZOKER/i.test(s.lines[0] ?? ""));
   const names = namesSlide ? sectionNamesFromSlide(namesSlide.lines) : [];
   const jokerNames = new Set((jokerSlide ? sectionNamesFromSlide(jokerSlide.lines) : []).map(normKey));
-  const regularSections = rounds.filter((r) => r.kind !== "tiebreak").reduce((n, r) => n + r.sections.length, 0);
+  const regularSections = rounds
+    .filter((r) => r.kind !== "tiebreak")
+    .reduce((n, r) => n + r.sections.filter((sec) => !/PITANJA SA BROJEM/i.test(sec.title ?? "")).length, 0);
   if (!namesSlide) {
     issues.push({ kind: "structure", severity: "warning", target: null, message: "Nije pronađen slajd „OBLASTI“ — nazivi oblasti su privremeni, upiši ih ručno.", source: null });
   } else if (names.length !== regularSections) {
     issues.push({
       kind: "structure",
-      severity: "warning",
+      // With a half's questions missing the count cannot match; that gap is already reported.
+      severity: files.firstQ && files.secondQ ? "warning" : "info",
       target: null,
       message: `Slajd „OBLASTI“ navodi ${names.length} oblasti, a u prezentacijama je pronađeno ${regularSections}. Proveri nazive.`,
       source: `${namesSlide.file} · slajd ${namesSlide.index}`,
@@ -275,10 +278,15 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
       issues.push({ kind: "rule", severity: "info", target: `rule:${r.key}`, message: ruleHint(r), source: null });
 
   const editionTitle = files.folderName;
-  const [series, dateLabel] = editionTitle.split(/\s+-\s+/);
+  const [rawSeries, dateLabel] = editionTitle.split(/\s+-\s+/);
+  // A misspelled folder ("Kviz utrokom") belongs to the same series as the others.
+  const series = rawSeries?.replace(/\butrokom\b/i, "utorkom");
   const letterQuiz = /na slovo/i.test(series ?? editionTitle);
-  const firstFile = files.firstQ ? path.basename(files.firstQ) : "";
-  const number = /^(\d+)\.\s*kviz/i.exec(firstFile)?.[1] ?? null;
+  // The edition number from any of its decks ("131. kviz - Drugo poluvreme - pitanja.pptx").
+  const number =
+    [files.firstQ, files.firstA, files.secondQ, files.secondA, files.tiebreak]
+      .map((x) => (x ? /^(\d+)\.\s*kviz/i.exec(path.basename(x))?.[1] : undefined))
+      .find(Boolean) ?? null;
   const slug = normKey(editionTitle).toLowerCase().replace(/ /g, "-");
 
   let created = false;
@@ -540,6 +548,18 @@ function settleIssues(db: DatabaseSync, editionId: number): void {
     `UPDATE import_issues SET severity='info'
      WHERE edition_id=? AND kind IN ('pair','answer') AND target IN (
        SELECT key FROM questions WHERE edition_id=? AND (kind='info' OR (answer IS NOT NULL AND answer <> '' AND pair_status <> 'review')))`,
+  ).run(editionId, editionId);
+  // Section names typed in by hand: the missing OBLASTI slide no longer matters.
+  db.prepare(
+    `UPDATE import_issues SET severity='info'
+     WHERE edition_id=? AND kind='structure' AND message LIKE 'Nije pronađen slajd „OBLASTI“%'
+       AND NOT EXISTS (SELECT 1 FROM sections WHERE edition_id=? AND name GLOB 'Oblast [0-9]*')`,
+  ).run(editionId, editionId);
+  // Joker areas set by hand stand in for the missing joker slide.
+  db.prepare(
+    `UPDATE import_issues SET severity='info'
+     WHERE edition_id=? AND kind='rule' AND message LIKE 'Nije pronađen slajd sa oblastima za džoker%'
+       AND EXISTS (SELECT 1 FROM corrections WHERE edition_id=? AND field='jokerAllowed')`,
   ).run(editionId, editionId);
 }
 
