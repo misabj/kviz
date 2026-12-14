@@ -26,6 +26,7 @@ import {
   Users,
 } from "lucide-react";
 import type { EditionFull, HostView, Presenter, PublicQuestion, QuestionFull, ScoreboardSnapshot, Step } from "../../shared/types";
+import { timerSecondsLeft } from "../../shared/display";
 import { savePresenter, savedPresenter } from "../lib/presenter";
 import { api, roomMediaUrl } from "../lib/api";
 import { emit, useNow, useRoomView } from "../lib/socket";
@@ -368,7 +369,7 @@ export function Control({ code, navigate }: { code: string; navigate: (to: strin
       <MobileTabs
         tab={tab}
         teams={view.teams.length}
-        timerLeft={st.timer ? Math.max(0, Math.ceil((st.timer.endsAt - now) / 1000)) : null}
+        timerLeft={timerSecondsLeft(st.timer, now)}
         onTab={(t) => {
           setTab(t);
           if (t === "score" || t === "teams") setPanel(t);
@@ -470,7 +471,7 @@ function stageFromHost(view: HostView, ed: EditionFull, L: Lookup, now: number):
     scoreboard: st.scoreboard,
     teamCount: view.teams.length,
     teamNames: view.teams.map((t) => t.name),
-    timerLeft: st.timer ? Math.max(0, Math.ceil((st.timer.endsAt - now) / 1000)) : null,
+    timerLeft: timerSecondsLeft(st.timer, now),
     playingAudio: false,
     bonusValue: st.rules.bonusValue,
     presenter: st.rules.presenter ?? "marisol",
@@ -653,9 +654,10 @@ function TimerControl({ view, now, act }: { view: HostView; now: number; act: (a
   const [autoLock, setAutoLock] = useState(true);
   const t = view.state.timer;
   if (t) {
-    const left = Math.max(0, Math.ceil((t.endsAt - now) / 1000));
+    const left = timerSecondsLeft(t, now) ?? 0;
     const share = Math.min(1, left / Math.max(1, t.seconds, left));
-    const urgent = left <= 10;
+    const paused = t.pausedLeftMs != null;
+    const urgent = left <= 10 && !paused;
     return (
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2 sm:gap-3">
@@ -663,7 +665,17 @@ function TimerControl({ view, now, act }: { view: HostView; now: number; act: (a
           <span className={`font-sign text-4xl leading-none font-black tabular-nums ${urgent ? "animate-pulse text-mat" : "text-chalk"}`}>
             {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
           </span>
+          {paused && <span className="rounded-full bg-chalk/10 px-2.5 py-1 text-xs font-bold text-brass">pauza</span>}
           <span className="ml-auto flex gap-1.5">
+            <button
+              className="btn btn-ghost min-h-10 rounded-full px-3 text-sm"
+              onClick={() => act({ type: "timerToggle" })}
+              aria-label={paused ? "Nastavi vreme" : "Pauziraj vreme"}
+              title={paused ? "Nastavi vreme (Space na TV-u)" : "Pauziraj vreme (Space na TV-u)"}
+            >
+              {paused ? <Play className="h-3.5 w-3.5" aria-hidden /> : <Pause className="h-3.5 w-3.5" aria-hidden />}
+              <span className="hidden sm:inline">{paused ? "Nastavi" : "Pauza"}</span>
+            </button>
             <button className="btn btn-ghost min-h-10 rounded-full px-3 text-sm" onClick={() => act({ type: "timerAdd", seconds: 15 })} aria-label="Produži vreme 15 sekundi">
               +15 s
             </button>

@@ -49,7 +49,7 @@ export function initRooms(db: DatabaseSync, onChange: (code: string) => void): v
   // Resume timers of open rooms after a server restart.
   for (const r of db.prepare("SELECT code FROM rooms WHERE status='open'").all() as { code: string }[]) {
     const room = getRoom(r.code);
-    if (room?.state.timer) scheduleTimer(room);
+    if (room?.state.timer && room.state.timer.pausedLeftMs == null) scheduleTimer(room);
   }
 }
 
@@ -395,6 +395,7 @@ export type HostAction =
   | { type: "media"; mediaId: number; action: MediaCommand["action"] }
   | { type: "timerStart"; seconds: number; autoLock: boolean }
   | { type: "timerStop" }
+  | { type: "timerToggle" }
   | { type: "timerAdd"; seconds: number }
   | { type: "newGame" }
   | { type: "score"; teamId: number; questionId: number; base?: number | null; bonus?: number | null }
@@ -469,9 +470,31 @@ export function hostAction(code: string, a: HostAction): void {
       case "newGame":
         newGame(room);
         break;
+      case "timerToggle": {
+        const t = st.timer;
+        if (!t) throw new GameError("Vreme nije pokrenuto.");
+        if (t.pausedLeftMs == null) {
+          // Pause: keep what is left, stop the countdown and the section's deadline.
+          const prev = timers.get(room.code);
+          if (prev) clearTimeout(prev);
+          timers.delete(room.code);
+          st.timer = { ...t, pausedLeftMs: Math.max(0, t.endsAt - Date.now()) };
+          if (t.autoLock && t.sectionId !== null) st.windows[t.sectionId] = { ...windowOf(st, t.sectionId), deadline: null };
+        } else {
+          const endsAt = Date.now() + t.pausedLeftMs;
+          st.timer = { ...t, endsAt, pausedLeftMs: null };
+          if (t.autoLock && t.sectionId !== null) st.windows[t.sectionId] = { ...windowOf(st, t.sectionId), deadline: endsAt };
+          scheduleTimer(room);
+        }
+        break;
+      }
       case "timerAdd": {
         const t = st.timer;
         if (!t) throw new GameError("Vreme nije pokrenuto.");
+        if (t.pausedLeftMs != null) {
+          st.timer = { ...t, pausedLeftMs: Math.max(1000, t.pausedLeftMs + a.seconds * 1000), seconds: Math.max(1, t.seconds + a.seconds) };
+          break;
+        }
         const endsAt = Math.max(Date.now() + 1000, t.endsAt + a.seconds * 1000);
         st.timer = { ...t, endsAt, seconds: Math.max(1, t.seconds + a.seconds) };
         if (t.autoLock && t.sectionId !== null) st.windows[t.sectionId] = { ...windowOf(st, t.sectionId), deadline: endsAt };

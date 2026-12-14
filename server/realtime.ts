@@ -41,6 +41,7 @@ const hostActionSchema: z.ZodType<HostAction> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("timerAdd"), seconds: z.number().int().min(-600).max(600) }),
   z.object({ type: z.literal("timerStart"), seconds: z.number().min(5).max(3600), autoLock: z.boolean() }),
   z.object({ type: z.literal("timerStop") }),
+  z.object({ type: z.literal("timerToggle") }),
   z.object({ type: z.literal("newGame") }),
   z.object({
     type: z.literal("score"),
@@ -197,8 +198,8 @@ export function attachRealtime(http: HttpServer): { notify: (code: string) => vo
     // The TV screen may step the flow with the arrow keys, but only in a browser where the host is signed in.
     on("screen:step", (p, ack) => {
       if (s.data.role !== "screen" || !s.data.code || !isHostCookie(socket.handshake.headers.cookie)) throw new GameError("Samo voditelj.");
-      const { dir } = z.object({ dir: z.enum(["next", "prev"]) }).parse(p);
-      hostAction(s.data.code, { type: dir });
+      const { dir } = z.object({ dir: z.enum(["next", "prev", "timer"]) }).parse(p);
+      hostAction(s.data.code, dir === "timer" ? { type: "timerToggle" } : { type: dir });
       ack?.({ ok: true });
     });
 

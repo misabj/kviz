@@ -444,7 +444,10 @@ function finishAnswer(item: ItemDraft, issues: IssueDraft[], target: string): vo
   const association = /ASOCIJACIJA/i.test(item.text) ? associationSolution(item.answerSlide) : null;
   let { answer, matchedRatio } = association ? { answer: association, matchedRatio: 1 } : extractAnswer(item.answerSlide.text, fullQuestion);
   if (!answer) answer = emphasizedText(item.answerSlide);
-  const { main, bonus } = splitBonusAnswer(answer);
+  const split = splitBonusAnswer(answer);
+  const bonus = split.bonus;
+  // "BELEŽNICA(SVESKA) /" + bonus below: the separator belonged to the bonus.
+  const main = bonus ? split.main.replace(/^\s*\/\s*|\s*\/\s*$/g, "") : split.main;
   item.answer = main || null;
   item.bonusAnswer = bonus;
   if (!main) {

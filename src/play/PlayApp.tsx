@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, ArrowUp, Check, CircleAlert, Expand, Film, Loader2, Lock, Music, Sparkles, Trophy, Wifi, WifiOff, X } from "lucide-react";
 import type { GameRules, PublicQuestion, SlideLayout, TeamAnswer, TeamView } from "../../shared/types";
+import { timerSecondsLeft } from "../../shared/display";
 import { api, roomMediaUrl } from "../lib/api";
 import { SlideView } from "../components/SlideView";
 import { SectionChip, sectionStyle, tint } from "../lib/sectionStyle";
@@ -156,7 +157,7 @@ function TeamScreen({ code, token, onLost }: { code: string; token: string; onLo
   const sectionId = v.type === "section" || v.type === "locked" || v.type === "answers" ? v.sectionId : (currentQ?.sectionId ?? null);
   const section = view.sections.find((s) => s.id === sectionId) ?? null;
   const win = sectionId !== null ? view.windows[sectionId] : undefined;
-  const timerLeft = view.timer ? Math.max(0, Math.ceil((view.timer.endsAt - now) / 1000)) : null;
+  const timerLeft = timerSecondsLeft(view.timer, now);
   const jokerHere = sectionId !== null && view.jokers.includes(sectionId);
   // The question on screen first, then earlier ones (newest first). Inserting the new question
   // above keeps the card being edited in the same DOM node, so typing is not interrupted.

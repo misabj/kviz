@@ -233,6 +233,8 @@ export interface RoomState {
     questionId?: number | null;
     /** When the countdown ends, the game moves on to the next question by itself. */
     advance?: boolean;
+    /** Paused: the milliseconds that were left; endsAt is stale until it resumes. */
+    pausedLeftMs?: number | null;
   } | null;
   scoreboard: ScoreboardSnapshot | null;
   rules: GameRules;

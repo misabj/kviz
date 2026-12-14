@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize, Volume2 } from "lucide-react";
 import type { PublicView } from "../../shared/types";
+import { timerSecondsLeft } from "../../shared/display";
 import { roomMediaUrl } from "../lib/api";
 import { emit, useNow, useRoomView } from "../lib/socket";
 import { Stage, type StageModel } from "../components/Stage";
@@ -25,7 +26,7 @@ export function stageModelFromPublic(v: PublicView, now: number): StageModel {
     scoreboard: v.scoreboard,
     teamCount: v.teams.length,
     teamNames: v.teams.map((t) => t.name),
-    timerLeft: v.timer ? Math.max(0, Math.ceil((v.timer.endsAt - now) / 1000)) : null,
+    timerLeft: timerSecondsLeft(v.timer, now),
     playingAudio: false,
     bonusValue: v.rules.bonusValue,
     presenter: v.rules.presenter ?? "marisol",
@@ -41,6 +42,8 @@ export function ScreenApp({ code }: { code: string }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [active, setActive] = useState<{ id: number; kind: "video" | "audio" } | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const pending = useRef<{ id: number; action: "play" | "pause" | "stop" } | null>(null);
+  const [tick, setTick] = useState(0);
 
   const mediaUrl = useCallback((id: number) => roomMediaUrl(code, id), [code]);
 
@@ -62,14 +65,27 @@ export function ScreenApp({ code }: { code: string }) {
       setAudioPlaying(false);
       return;
     }
-    setActive({ id: cmd.mediaId, kind });
-    requestAnimationFrame(() => {
-      const el = kind === "video" ? videoRef.current : audioRef.current;
-      if (!el) return;
-      if (cmd.action === "play") void el.play().catch(() => setArmed(false));
-      else el.pause();
-    });
+    // The element for a new clip mounts on the next render: the command waits for it there.
+    pending.current = { id: cmd.mediaId, action: cmd.action };
+    setActive((cur) => (cur?.id === cmd.mediaId && cur.kind === kind ? cur : { id: cmd.mediaId, kind }));
+    setTick((n) => n + 1);
   }, [view?.media?.seq, view?.media, view?.questions, active]);
+
+  // Runs after the clip's element is in the page.
+  useEffect(() => {
+    const p = pending.current;
+    if (!p || !active || active.id !== p.id) return;
+    const el = active.kind === "video" ? videoRef.current : audioRef.current;
+    if (!el) return;
+    pending.current = null;
+    if (p.action === "play") {
+      // Refused without a click on this page: ask for "Uključi ekran" and play right after it.
+      void el.play().catch(() => {
+        pending.current = p;
+        setArmed(false);
+      });
+    } else el.pause();
+  }, [active, tick, armed]);
 
   // A song or clip belongs to its question: moving on (or resetting) silences it.
   const shownMedia = view ? Object.values(view.questions).flatMap((q) => q.playable.map((p) => p.mediaId)) : [];
@@ -89,6 +105,11 @@ export function ScreenApp({ code }: { code: string }) {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.key === "ArrowRight") void emit("screen:step", { dir: "next" });
       if (e.key === "ArrowLeft") void emit("screen:step", { dir: "prev" });
+      // Space pauses the countdown and resumes it.
+      if (e.key === " ") {
+        e.preventDefault();
+        void emit("screen:step", { dir: "timer" });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

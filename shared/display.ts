@@ -32,3 +32,9 @@ export function editionDisplayTitle(
   if (e.number) return `${series} · ${e.number}. kviz`;
   return `${series} · izdanje ${siblings.findIndex((x) => x.id === e.id) + 1}`;
 }
+
+/** Whole seconds left on a countdown, frozen while it is paused. */
+export function timerSecondsLeft(t: { endsAt: number; pausedLeftMs?: number | null } | null | undefined, now: number): number | null {
+  if (!t) return null;
+  return Math.max(0, Math.ceil((t.pausedLeftMs ?? t.endsAt - now) / 1000));
+}
