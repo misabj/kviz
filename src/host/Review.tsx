@@ -551,8 +551,8 @@ function QuestionEditor({ q, correct }: { q: QuestionFull; correct: Correct }) {
           <ChevronDown className={`h-4 w-4 transition-transform ${slides ? "rotate-180" : ""}`} aria-hidden /> {slides ? "Sakrij slajdove" : "Prikaži slajdove"}
         </button>
         {q.pairStatus !== "confirmed" && (
-          <button className="btn btn-brass px-3 text-sm" onClick={() => void correct(t, "pairConfirm", { aFile: q.aFile, aSlide: q.aSlide })} disabled={!q.aSlide}>
-            <Check className="h-4 w-4" aria-hidden /> Potvrdi par
+          <button className="btn btn-brass px-3 text-sm" onClick={() => void correct(t, "pairConfirm", { aFile: q.aFile, aSlide: q.aSlide })} disabled={!q.aSlide && !q.answer}>
+            <Check className="h-4 w-4" aria-hidden /> {q.aSlide ? "Potvrdi par" : "Potvrdi rešenje"}
           </button>
         )}
         {q.playable.map((p) => (
