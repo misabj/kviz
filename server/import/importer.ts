@@ -277,17 +277,17 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
     if (r.status === "default")
       issues.push({ kind: "rule", severity: "info", target: `rule:${r.key}`, message: ruleHint(r), source: null });
 
-  const editionTitle = files.folderName;
-  const [rawSeries, dateLabel] = editionTitle.split(/\s+-\s+/);
   // A misspelled folder ("Kviz utrokom") belongs to the same series as the others.
-  const series = rawSeries?.replace(/\butrokom\b/i, "utorkom");
+  const editionTitle = files.folderName.replace(/\butrokom\b/i, "utorkom");
+  const [series, dateLabel] = editionTitle.split(/\s+-\s+/);
   const letterQuiz = /na slovo/i.test(series ?? editionTitle);
   // The edition number from any of its decks ("131. kviz - Drugo poluvreme - pitanja.pptx").
   const number =
     [files.firstQ, files.firstA, files.secondQ, files.secondA, files.tiebreak]
       .map((x) => (x ? /^(\d+)\.\s*kviz/i.exec(path.basename(x))?.[1] : undefined))
       .find(Boolean) ?? null;
-  const slug = normKey(editionTitle).toLowerCase().replace(/ /g, "-");
+  // The slug stays tied to the folder name, so an edition keeps its row across title fixes.
+  const slug = normKey(files.folderName).toLowerCase().replace(/ /g, "-");
 
   let created = false;
   let editionId = 0;
@@ -554,6 +554,13 @@ function settleIssues(db: DatabaseSync, editionId: number): void {
     `UPDATE import_issues SET severity='info'
      WHERE edition_id=? AND kind='structure' AND message LIKE 'Nije pronađen slajd „OBLASTI“%'
        AND NOT EXISTS (SELECT 1 FROM sections WHERE edition_id=? AND name GLOB 'Oblast [0-9]*')`,
+  ).run(editionId, editionId);
+  // Answers typed in by hand for every question of a half stand in for its missing answers deck.
+  db.prepare(
+    `UPDATE import_issues SET severity='info'
+     WHERE edition_id=? AND kind='structure' AND message LIKE 'Nedostaje prezentacija sa odgovorima%'
+       AND NOT EXISTS (SELECT 1 FROM questions WHERE edition_id=? AND retired=0 AND kind='question'
+                       AND key LIKE import_issues.target || ':%' AND (answer IS NULL OR answer=''))`,
   ).run(editionId, editionId);
   // Joker areas set by hand stand in for the missing joker slide.
   db.prepare(

@@ -469,6 +469,64 @@ function finishAnswer(item: ItemDraft, issues: IssueDraft[], target: string): vo
   void matchedRatio;
 }
 
+/** The question part of an answer slide's text: up to the last "?", the "PESMA BROJ N" line, or just "N.". */
+function questionPart(text: string): string {
+  // Up to the end of the line holding the last "?": a remark after it ("… VIZANTIJOM? VLADALI SU …") is the question's.
+  const q = text.lastIndexOf("?");
+  if (q >= 0) {
+    const eol = text.indexOf("\n", q);
+    return (eol < 0 ? text : text.slice(0, eol)).trim();
+  }
+  const first = text.split("\n")[0]!.trim();
+  if (/^(PESMA|PJESMA|REBUS)\b/i.test(first)) return first;
+  const num = leadingNumber(text);
+  return num && text.split("\n").length === 1 ? `${num}.` : first;
+}
+
+/** Keeps the first `budget` non-space characters of a slide's text runs and drops the rest. */
+function trimRuns(elements: RawSlide["elements"], budget: number): RawSlide["elements"] {
+  let left = budget;
+  return elements.map((e) => {
+    if (e.kind !== "text" || !e.paragraphs) return e;
+    const paragraphs = e.paragraphs
+      .map((p) => ({
+        ...p,
+        runs: p.runs.flatMap((r) => {
+          if (left <= 0) return [];
+          const chars = r.text.replace(/\s/g, "").length;
+          if (chars <= left) {
+            left -= chars;
+            return [r];
+          }
+          let kept = 0;
+          let cut = 0;
+          while (cut < r.text.length && kept < left) if (!/\s/.test(r.text[cut++]!)) kept++;
+          left = 0;
+          return [{ ...r, text: r.text.slice(0, cut) }];
+        }),
+      }))
+      .filter((p) => p.runs.some((r) => r.text.trim()));
+    return { ...e, paragraphs };
+  });
+}
+
+/** A questions deck rebuilt from an answers deck whose slides show the question above the answer. */
+export function questionsFromAnswers(aDeck: RawDeck): RawDeck {
+  return {
+    ...aDeck,
+    // The deck's own "ODGOVORI" title slide is not a section heading.
+    slides: aDeck.slides.filter((s) => !/^(ODGOVORI|REŠENJA|RESENJA)$/i.test(s.text.trim())).map((s) => {
+      if (!s.hasText || !numOf(s)) return s;
+      const text = questionPart(s.text);
+      if (text === s.text.trim()) return s;
+      // "1. QUEEN – PESMA OD BOLA": the question was a clip; keep only the number.
+      const shown = text.replace(/\s/g, "") === `${numOf(s)}.` ? 0 : text.replace(/\s/g, "").length;
+      const elements = trimRuns(s.elements, shown || leadingNumber(s.text)!.length + 1);
+      return { ...s, text, lines: text.split("\n"), elements };
+    }),
+  };
+}
+
 export function buildRound(
   kind: RoundDraft["kind"],
   title: string,
@@ -476,9 +534,28 @@ export function buildRound(
   aDeck: RawDeck | null,
   issues: IssueDraft[],
 ): RoundDraft {
+  if (!qDeck && aDeck && kind !== "tiebreak") {
+    // The answer slides repeat each question above its answer: rebuild the questions from them.
+    qDeck = questionsFromAnswers(aDeck);
+    issues.push({
+      kind: "structure",
+      severity: "info",
+      target: kind,
+      message: `Nedostaje prezentacija sa pitanjima za „${title}“ — pitanja su preuzeta iz prezentacije sa odgovorima, bez filmskih i muzičkih insertova.`,
+      source: aDeck.file,
+    });
+  }
   const round: RoundDraft = { kind, title, qDeck, aDeck, preamble: [], sections: [] };
   if (!qDeck) {
-    issues.push({ kind: "structure", severity: "error", target: kind, message: `Nedostaje prezentacija sa pitanjima za „${title}“.`, source: null });
+    // A whole half missing from the archive (no questions, no answers): the edition is played without it.
+    const absent = !aDeck;
+    issues.push({
+      kind: "structure",
+      severity: absent ? "info" : "error",
+      target: kind,
+      message: absent ? `Izdanje nema „${title}“ — igra se bez tog dela.` : `Nedostaje prezentacija sa pitanjima za „${title}“.`,
+      source: null,
+    });
     return round;
   }
   const inline = kind === "tiebreak" && !aDeck;

@@ -11,6 +11,7 @@ import { closeRoom, createRoom, getRoom, joinUrl, listRooms, mediaAllowedForRoom
 import { importEdition, saveCorrection } from "../import/importer.ts";
 import { normKey } from "../import/text.ts";
 import { checkPassword, createSession, destroySession, isHostCookie, requireHost, requireJson } from "./auth.ts";
+import { pickMediaFile } from "./media.ts";
 
 export const api = Router();
 api.use(requireJson);
@@ -212,20 +213,22 @@ api.get("/rooms/:code/qr.svg", async (req, res) => {
 
 // ---------- Media ----------
 
-function sendMedia(res: Response, mediaId: number): void {
+function sendMedia(req: Request, res: Response, mediaId: number): void {
   const row = db().prepare("SELECT rel_path, mime FROM media WHERE id=?").get(mediaId) as { rel_path: string; mime: string } | undefined;
   if (!row) {
     res.status(404).end();
     return;
   }
-  const abs = mediaFile(row.rel_path);
-  res.setHeader("Cache-Control", "private, max-age=86400");
-  res.sendFile(abs, { headers: { "Content-Type": row.mime } });
+  const { file, mime } = pickMediaFile(mediaFile(row.rel_path), row.mime, req.headers.accept);
+  // Media files are named by their content hash and never change.
+  res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+  res.setHeader("Vary", "Accept");
+  res.sendFile(file, { headers: { "Content-Type": mime } });
 }
 
 api.get("/media/:id", requireHost, (req, res) => {
   try {
-    sendMedia(res, idParam(req));
+    sendMedia(req, res, idParam(req));
   } catch (err) {
     bad(res, err);
   }
@@ -236,7 +239,7 @@ api.get("/rooms/:code/media/:id", (req, res) => {
     const id = idParam(req);
     const code = String(req.params.code).toUpperCase();
     if (!isHostCookie(req.headers.cookie) && !mediaAllowedForRoom(code, id)) return bad(res, new Error("Medij još nije prikazan."), 403);
-    sendMedia(res, id);
+    sendMedia(req, res, id);
   } catch (err) {
     bad(res, err);
   }

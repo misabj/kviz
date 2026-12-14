@@ -14,6 +14,7 @@
     "start": "tsx server/index.ts",
     "import": "tsx server/import/cli.ts",
     "convert-media": "tsx server/import/convert-media.ts",
+    "optimize-images": "tsx server/import/optimize-images.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run tests/unit",
     "test:e2e": "playwright test"
