@@ -1,4 +1,5 @@
 // Turns raw decks into rounds → sections → items and pairs questions with answers.
+import type { TextRun } from "../../shared/types.ts";
 import type { RawDeck, RawSlide } from "./pptx.ts";
 import { answerInitials, extractAnswer, leadingNumber, normKey, similarity, stripLeadingNumber } from "./text.ts";
 
@@ -80,6 +81,13 @@ function numberSeries(slides: RawSlide[]): void {
     const endsSection = j >= slides.length || isBareSeparator(slides[j]!);
     if (run.length >= 3 && endsSection) run.forEach((s, k) => impliedNumbers.set(s, String(k + 1)));
   });
+  // A question whose "1." was left out: right after a section break, a question (with "?") followed by "2.".
+  slides.forEach((s, i) => {
+    if (numOf(s) || !s.hasText || hasMedia(s) || !s.text.includes("?")) return;
+    const before = slides[i - 1];
+    const after = slides[i + 1];
+    if ((!before || isBareSeparator(before)) && after && numOf(after) === "2") impliedNumbers.set(s, "1");
+  });
 }
 const isBareSeparator = (s: RawSlide) => !s.hasText && !hasMedia(s);
 const lastNumberIn = (slides: RawSlide[]): number | null => {
@@ -121,7 +129,8 @@ export function segment(deck: RawDeck): { preamble: RawSlide[]; segments: Segmen
         ((slides[idx + 1] ? numOf(slides[idx + 1]!) : null) === "1" && !slides.slice(0, idx).some((x) => numOf(x) !== null)));
     // A blank slide inside a section (numbering just continues after it) is not a section break.
     const last = cur ? lastNumberIn(cur.slides) : null;
-    const continues = isBareSeparator(s) && last !== null && nextNumber(idx + 1) === String(last + 1);
+    // (or repeats it: question, blank, the same question with its answer)
+    const continues = isBareSeparator(s) && last !== null && (nextNumber(idx + 1) === String(last + 1) || nextNumber(idx + 1) === String(last));
     if (continues) {
       cur!.slides.push(s);
       return;
@@ -203,6 +212,22 @@ function buildItems(slides: RawSlide[], inlineAnswers: boolean): ItemDraft[] {
         prev.pairReason = "isti broj, slajd odmah posle pitanja";
         return;
       }
+      // The same question twice in a row, reworded a little ("…U KOJOJ ZEMLJI…", "…U KOJOJ DRŽAVI…").
+      if (sameAsPrev && !inlineAnswers && !hasMedia(s) && !hasMedia(prev.slide) && similarity(prev.slide.text, s.text) >= 0.8) {
+        prev.attached.push({ slide: s, reason: "isto pitanje ponovljeno na sledećem slajdu" });
+        return;
+      }
+      // Answers inline: after a picture or clip question, a short slide without "?" is its answer, even
+      // when the source numbered it differently ("3. DANGER MOUSE" picture, then "4. DARKWING DUCK").
+      if (
+        inlineAnswers && prev && prev.kind === "question" && !prev.answerSlide && hasMedia(prev.slide) && slides[idx - 1] === prev.slide &&
+        !hasMedia(s) && !s.text.includes("?") && wordCount(s) <= 12
+      ) {
+        prev.answerSlide = s;
+        prev.number = num;
+        prev.pairReason = "slajd sa rešenjem posle slike/snimka pitanja";
+        return;
+      }
       // Answers inline, the question is only a picture ("2012"), then "1. BLUE JEANS" reveals the answer.
       const picture = pendingForNext[0]?.slide;
       if (inlineAnswers && picture && slides[idx - 1] === pendingForNext[pendingForNext.length - 1]?.slide && !s.text.includes("?") && wordCount(s) <= 8) {
@@ -265,9 +290,16 @@ function buildItems(slides: RawSlide[], inlineAnswers: boolean): ItemDraft[] {
       return;
     }
     if (s.hasText) {
+      // An unnumbered title ("REBUS") over a picture slide, sitting in a gap of the numbering
+      // ("1.", REBUS, picture, "3."): it is the missing question.
+      const prevQ = lastQuestion();
+      const after = slides[idx + 1];
+      const nextNumbered = slides.slice(idx + 1).find((x) => numOf(x));
+      const gap = prevQ && nextNumbered ? Number(numOf(nextNumbered)) - Number(prevQ.number) : 0;
+      const titledPicture = wordCount(s) <= 3 && !!after && isMediaOnly(after) && gap === 2;
       items.push({
-        kind: "info",
-        number: null,
+        kind: titledPicture ? "question" : "info",
+        number: titledPicture ? String(Number(prevQ!.number) + 1) : null,
         text: s.text,
         bonusText: null,
         slide: s,
@@ -277,10 +309,21 @@ function buildItems(slides: RawSlide[], inlineAnswers: boolean): ItemDraft[] {
         bonusAnswer: null,
         pairConfidence: "high",
         pairReason: null,
-        maxPoints: 0,
+        maxPoints: titledPicture ? 1 : 0,
       });
     }
   });
+  // Answers inline and no answer slide: the answer may sit on the question slide, below the question.
+  if (inlineAnswers)
+    for (const it of items) {
+      if (it.kind !== "question" || it.answerSlide) continue;
+      const q = it.text.lastIndexOf("?");
+      const rest = q >= 0 ? it.text.slice(q + 1).trim() : "";
+      if (!rest) continue;
+      it.answerSlide = it.slide;
+      it.text = it.text.slice(0, q + 1).trim();
+      it.pairReason = "rešenje na istom slajdu, ispod pitanja";
+    }
   if (pendingForNext.length) {
     const q = lastQuestion();
     if (q) q.attached.push(...pendingForNext.map((p) => ({ ...p, reason: p.reason + " (nema sledećeg — vezano za poslednje)" })));
@@ -291,14 +334,15 @@ function buildItems(slides: RawSlide[], inlineAnswers: boolean): ItemDraft[] {
 /**
  * Numbered answer slides of a section, with their numbers. A slide whose number was left out in the
  * source ("PREMIJER KOG GRADA…" between the separator and "2.") gets it from its neighbours, and of
- * two consecutive slides with the same number (rebus text + rebus picture) the one with the answer text
- * is kept.
+ * two consecutive slides with the same number (rebus text + rebus picture) the one with more text is kept.
  */
 function answerSlidesOf(slides: RawSlide[]): { slides: RawSlide[]; nums: string[] } {
   const raw = slides.map((s) => numOf(s));
   const inferred = raw.map((n, k) => {
     if (n) return n;
     const s = slides[k]!;
+    // A picture slide right after "5. …" without a number of its own continues it (the association grid).
+    if (hasMedia(s) && k > 0 && raw[k - 1]) return raw[k - 1];
     if (!s.hasText || isMediaOnly(s) || wordCount(s) < 3) return null;
     const prev = k > 0 ? raw[k - 1] : null;
     const next = k + 1 < raw.length ? raw[k + 1] : null;
@@ -311,8 +355,10 @@ function answerSlidesOf(slides: RawSlide[]): { slides: RawSlide[]; nums: string[
     const num = inferred[k];
     if (!num) return;
     const last = out[out.length - 1];
-    if (last && last.num === num && hasMedia(s) !== hasMedia(last.slide)) {
-      if (hasMedia(last.slide)) last.slide = s;
+    const shortOne = Math.min(wordCount(s), wordCount(last?.slide ?? s)) <= 2; // "2. rebus", then "2. Makedonski aleksandar"
+    if (last && last.num === num && (hasMedia(s) !== hasMedia(last.slide) || shortOne)) {
+      // Keep the one that carries more text: the rebus answer, or the full association grid.
+      if (wordCount(s) > wordCount(last.slide)) last.slide = s;
       return;
     }
     out.push({ slide: s, num });
@@ -358,10 +404,46 @@ function sectionSimilarity(q: SectionDraft, a: Segment): number {
   return similarity(qt, at);
 }
 
+/**
+ * Text the answer slide sets apart from the question: bold, or in a colour other than the slide's
+ * main text colour ("B)7" in blue among the white offered answers, "1215. (13. VEK)" in bold).
+ */
+function emphasizedText(slide: RawSlide): string {
+  const NL: TextRun = { text: "\n" };
+  const runs = slide.elements.flatMap((e) => (e.kind === "text" ? (e.paragraphs ?? []).flatMap((p) => [...p.runs, NL]) : []));
+  const weight = new Map<string, number>();
+  for (const r of runs) if (r !== NL && r.text.trim()) weight.set(r.color ?? "", (weight.get(r.color ?? "") ?? 0) + r.text.length);
+  const main = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  let out = "";
+  for (const r of runs) {
+    if (r === NL) out += "\n";
+    else if (r.bold || (r.color ?? "") !== main) out += r.text;
+  }
+  const lines = out
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").replace(/^\d{1,2}[.)]\s+(?=\D)/, "").trim())
+    .filter((l) => l && !/^\d{1,2}[.)]$/.test(l));
+  return lines.join(" / ");
+}
+
+/**
+ * An association answer slide is a grid of small word boxes around a picture; the final solution is
+ * the box in the middle ("LEPAK"), the column solutions sit around it.
+ */
+function associationSolution(slide: RawSlide): string | null {
+  const boxes = slide.elements.filter((e) => e.kind === "text" && e.w < 0.3 && (e.paragraphs ?? []).some((p) => p.runs.some((r) => r.text.trim())));
+  if (boxes.length < 8) return null;
+  const centre = (e: (typeof boxes)[number]) => Math.hypot(e.x + e.w / 2 - 0.5, e.y + e.h / 2 - 0.5);
+  const mid = [...boxes].sort((a, b) => centre(a) - centre(b))[0]!;
+  return (mid.paragraphs ?? []).map((p) => p.runs.map((r) => r.text).join("")).join(" ").trim() || null;
+}
+
 function finishAnswer(item: ItemDraft, issues: IssueDraft[], target: string): void {
   if (!item.answerSlide) return;
   const fullQuestion = item.bonusText ? `${item.text} *BONUS – ${item.bonusText}` : item.text;
-  const { answer, matchedRatio } = extractAnswer(item.answerSlide.text, fullQuestion);
+  const association = /ASOCIJACIJA/i.test(item.text) ? associationSolution(item.answerSlide) : null;
+  let { answer, matchedRatio } = association ? { answer: association, matchedRatio: 1 } : extractAnswer(item.answerSlide.text, fullQuestion);
+  if (!answer) answer = emphasizedText(item.answerSlide);
   const { main, bonus } = splitBonusAnswer(answer);
   item.answer = main || null;
   item.bonusAnswer = bonus;

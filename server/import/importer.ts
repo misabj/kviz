@@ -445,6 +445,7 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
     }
   });
 
+  settleIssues(db, editionId);
   const review = db.prepare("SELECT COUNT(*) n FROM questions WHERE edition_id=? AND pair_status='review'").get(editionId) as { n: number };
   const issueCount = db.prepare("SELECT COUNT(*) n FROM import_issues WHERE edition_id=?").get(editionId) as { n: number };
   return { editionId, slug, title: stripDates(editionTitle), created, questions: questionCount, issues: Number(issueCount.n), reviewPairs: Number(review.n) };
@@ -472,6 +473,7 @@ function ruleHint(r: RuleDraft): string {
 // ---------- Corrections (manual review), re-applied after every import ----------
 
 const QUESTION_FIELDS: Record<string, string> = {
+  kind: "kind", // "info": a numbered example or extra slide that is not a question
   text: "text",
   bonusText: "bonus_text",
   answer: "answer",
@@ -509,6 +511,12 @@ function applyOne(db: DatabaseSync, editionId: number, target: string, field: st
     }
     const col = QUESTION_FIELDS[field];
     if (!col) return;
+    if (field === "kind") {
+      if (value !== "info" && value !== "question") return;
+      // An info slide is shown but not scored, so it has nothing left to review.
+      db.prepare("UPDATE questions SET kind=?, pair_status=CASE WHEN ?='info' THEN 'auto' ELSE pair_status END WHERE edition_id=? AND key=?").run(value, value, editionId, key);
+      return;
+    }
     const v = col.endsWith("_json") ? JSON.stringify(value) : (value as string | number | null);
     db.prepare(`UPDATE questions SET ${col}=? WHERE edition_id=? AND key=?`).run(v, editionId, key);
     if (field === "answer" && !db.prepare("SELECT 1 FROM corrections WHERE edition_id=? AND target=? AND field='variants'").get(editionId, target)) {
@@ -523,6 +531,18 @@ function applyOne(db: DatabaseSync, editionId: number, target: string, field: st
   }
 }
 
+/**
+ * Pair and answer notes about a question that the host has since settled (answer present and pair no
+ * longer under review, or marked as an info slide) stay listed for reference but no longer count.
+ */
+function settleIssues(db: DatabaseSync, editionId: number): void {
+  db.prepare(
+    `UPDATE import_issues SET severity='info'
+     WHERE edition_id=? AND kind IN ('pair','answer') AND target IN (
+       SELECT key FROM questions WHERE edition_id=? AND (kind='info' OR (answer IS NOT NULL AND answer <> '' AND pair_status <> 'review')))`,
+  ).run(editionId, editionId);
+}
+
 /** Saves a manual correction and applies it immediately (one row per target+field). */
 export function saveCorrection(db: DatabaseSync, editionId: number, target: string, field: string, value: unknown): void {
   tx(db, () => {
@@ -531,5 +551,6 @@ export function saveCorrection(db: DatabaseSync, editionId: number, target: stri
        ON CONFLICT(edition_id, target, field) DO UPDATE SET value_json=excluded.value_json, created_at=excluded.created_at`,
     ).run(editionId, target, field, JSON.stringify(value), nowIso());
     applyOne(db, editionId, target, field, value);
+    settleIssues(db, editionId);
   });
 }
