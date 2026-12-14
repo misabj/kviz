@@ -47,33 +47,85 @@ interface Segment {
   slides: RawSlide[];
 }
 
-const isMediaOnly = (s: RawSlide) => !s.hasText && s.pictures + s.videos + s.audios > 0;
-const isBareSeparator = (s: RawSlide) => !s.hasText && s.pictures + s.videos + s.audios === 0;
+const wordCount = (s: RawSlide) => (s.text.trim() ? s.text.trim().split(/\s+/).length : 0);
+const hasMedia = (s: RawSlide) => s.pictures + s.videos + s.audios > 0;
+
+/** Numbers implied by position (a picture series without "1.", "2."…), see numberSeries. */
+const impliedNumbers = new WeakMap<RawSlide, string>();
+/** The question number of a slide: written ("3.", "PESMA BROJ 3") or implied by its series. */
+const numOf = (s: RawSlide): string | null => impliedNumbers.get(s) ?? leadingNumber(s.text);
+
+/**
+ * A slide that only carries media for a question: no text, an unnumbered clip with a short
+ * caption such as "INSERT", or a picture captioned with a word or a "?".
+ */
+const isMediaOnly = (s: RawSlide) =>
+  !numOf(s) && hasMedia(s) && (!s.hasText || (s.videos + s.audios > 0 && wordCount(s) <= 4) || wordCount(s) <= 2);
+
+/**
+ * "PESME POMOĆU SLIKA": a heading, then unnumbered slides that each show a picture or clip with at
+ * most a short caption ("1997"), up to a blank slide. The answer deck numbers them 1…n, so they are
+ * questions 1…n here too.
+ */
+function numberSeries(slides: RawSlide[]): void {
+  slides.forEach((h, i) => {
+    if (numOf(h) || !h.hasText || hasMedia(h) || h.text.includes("?") || wordCount(h) > 14) return;
+    const run: RawSlide[] = [];
+    let j = i + 1;
+    for (; j < slides.length; j++) {
+      const s = slides[j]!;
+      if (numOf(s) || !hasMedia(s) || !s.hasText || wordCount(s) > 4) break;
+      run.push(s);
+    }
+    const endsSection = j >= slides.length || isBareSeparator(slides[j]!);
+    if (run.length >= 3 && endsSection) run.forEach((s, k) => impliedNumbers.set(s, String(k + 1)));
+  });
+}
+const isBareSeparator = (s: RawSlide) => !s.hasText && !hasMedia(s);
+const lastNumberIn = (slides: RawSlide[]): number | null => {
+  for (let k = slides.length - 1; k >= 0; k--) {
+    const n = numOf(slides[k]!);
+    if (n) return Number(n);
+  }
+  return null;
+};
 
 /** Splits a deck into sections using title slides (background-only or short heading slides). */
 export function segment(deck: RawDeck): { preamble: RawSlide[]; segments: Segment[] } {
   const segs: Segment[] = [];
   let cur: Segment | null = null;
   const slides = deck.slides;
+  numberSeries(slides);
   const nextNumber = (from: number): string | null => {
     for (let k = from; k < slides.length; k++) {
-      const n = leadingNumber(slides[k]!.text);
+      const n = numOf(slides[k]!);
       if (n) return n;
     }
     return null;
   };
   slides.forEach((s, idx) => {
-    const num = leadingNumber(s.text);
+    const num = numOf(s);
     const firstSlide = idx === 0 && !num && s.videos + s.audios === 0;
+    // A longer heading ("FILMOVI OSVAJAČI OSKARA I NOMINOVANI…") still counts when question 1 follows right away.
+    const maxWords = (slides[idx + 1] ? numOf(slides[idx + 1]!) : null) === "1" ? 14 : 8;
     const headingLike =
       !num &&
       s.hasText &&
       !s.text.includes("?") &&
-      s.text.split(/\s+/).length <= 8 &&
-      s.pictures + s.videos + s.audios === 0 &&
+      wordCount(s) <= maxWords &&
+      !hasMedia(s) &&
       nextNumber(idx + 1) === "1" &&
       !!cur &&
-      cur.slides.some((x) => leadingNumber(x.text) !== null);
+      // After questions, or opening the first section right after the intro slides.
+      (cur.slides.some((x) => numOf(x) !== null) ||
+        ((slides[idx + 1] ? numOf(slides[idx + 1]!) : null) === "1" && !slides.slice(0, idx).some((x) => numOf(x) !== null)));
+    // A blank slide inside a section (numbering just continues after it) is not a section break.
+    const last = cur ? lastNumberIn(cur.slides) : null;
+    const continues = isBareSeparator(s) && last !== null && nextNumber(idx + 1) === String(last + 1);
+    if (continues) {
+      cur!.slides.push(s);
+      return;
+    }
     if (isBareSeparator(s) || firstSlide || headingLike) {
       cur = { separator: s, title: s.hasText ? s.lines.join(" ") : null, slides: [] };
       segs.push(cur);
@@ -89,7 +141,7 @@ export function segment(deck: RawDeck): { preamble: RawSlide[]; segments: Segmen
   const preamble: RawSlide[] = [];
   const out: Segment[] = [];
   for (const sg of segs) {
-    const hasQuestions = sg.slides.some((x) => leadingNumber(x.text) !== null);
+    const hasQuestions = sg.slides.some((x) => numOf(x) !== null);
     if (hasQuestions) out.push(sg);
     else if (!out.length) preamble.push(...(sg.separator ? [sg.separator] : []), ...sg.slides);
     else out[out.length - 1]!.slides.push(...(sg.separator ? [sg.separator] : []), ...sg.slides);
@@ -127,12 +179,48 @@ function buildItems(slides: RawSlide[], inlineAnswers: boolean): ItemDraft[] {
   const lastQuestion = () => [...items].reverse().find((i) => i.kind === "question") ?? null;
 
   slides.forEach((s, idx) => {
-    const num = leadingNumber(s.text);
+    const num = numOf(s);
     if (num) {
       const prev = items[items.length - 1];
-      if (inlineAnswers && prev && prev.kind === "question" && prev.number === num && !prev.answerSlide) {
+      const sameAsPrev = !!prev && prev.kind === "question" && prev.number === num && !prev.answerSlide;
+      // The same question on two slides, one of them carrying the clip or picture ("5. … + video",
+      // then "5. …" again, or "REBUS BROJ 1" text, then "REBUS BROJ 1" picture): one question.
+      if (sameAsPrev && hasMedia(s) && !hasMedia(prev.slide)) {
+        prev.attached.push({ slide: s, reason: "isti broj, slajd sa medijem uz pitanje" });
+        return;
+      }
+      if (sameAsPrev && !inlineAnswers && hasMedia(prev.slide) && !hasMedia(s)) {
+        const { main, bonus } = splitBonusQuestion(s.text);
+        prev.attached.unshift({ slide: prev.slide, reason: "isti broj, slajd sa medijem ispred pitanja" });
+        prev.slide = s;
+        prev.text = main;
+        prev.bonusText = bonus ?? prev.bonusText;
+        prev.maxPoints = Math.max(prev.maxPoints, pointsFromText(s.text));
+        return;
+      }
+      if (inlineAnswers && sameAsPrev) {
         prev.answerSlide = s;
         prev.pairReason = "isti broj, slajd odmah posle pitanja";
+        return;
+      }
+      // Answers inline, the question is only a picture ("2012"), then "1. BLUE JEANS" reveals the answer.
+      const picture = pendingForNext[0]?.slide;
+      if (inlineAnswers && picture && slides[idx - 1] === pendingForNext[pendingForNext.length - 1]?.slide && !s.text.includes("?") && wordCount(s) <= 8) {
+        pendingForNext.splice(0);
+        items.push({
+          kind: "question",
+          number: num,
+          text: picture.text,
+          bonusText: null,
+          slide: picture,
+          attached: [],
+          answerSlide: s,
+          answer: null,
+          bonusAnswer: null,
+          pairConfidence: "high",
+          pairReason: "slika pitanja, pa slajd sa rešenjem",
+          maxPoints: 1,
+        });
         return;
       }
       const { main, bonus } = splitBonusQuestion(s.text);
@@ -157,11 +245,15 @@ function buildItems(slides: RawSlide[], inlineAnswers: boolean): ItemDraft[] {
     if (isMediaOnly(s)) {
       const hasAv = s.videos + s.audios > 0;
       const nextIsQuestion = slides.slice(idx + 1).find((x) => x.hasText);
-      const nextNum = nextIsQuestion ? leadingNumber(nextIsQuestion.text) : null;
+      const nextNum = nextIsQuestion ? numOf(nextIsQuestion) : null;
       const prevQ = lastQuestion();
       const prevMentionsNext = prevQ ? /SLEDEĆ|SLEDEC|SLIC|SLIK/i.test(prevQ.text) : false;
+      const following = slides[idx + 1];
+      const answerFollows = inlineAnswers && !!following && !!numOf(following) && !following.text.includes("?") && wordCount(following) <= 8;
       if (hasAv && nextNum) {
         pendingForNext.push({ slide: s, reason: "video/zvuk ispred pitanja → sledeće pitanje" });
+      } else if (answerFollows) {
+        pendingForNext.push({ slide: s, reason: "slika je pitanje, sledeći slajd je rešenje" });
       } else if (prevQ && (!hasAv || !nextNum)) {
         prevQ.attached.push({
           slide: s,
@@ -196,13 +288,50 @@ function buildItems(slides: RawSlide[], inlineAnswers: boolean): ItemDraft[] {
   return items;
 }
 
+/**
+ * Numbered answer slides of a section, with their numbers. A slide whose number was left out in the
+ * source ("PREMIJER KOG GRADA…" between the separator and "2.") gets it from its neighbours, and of
+ * two consecutive slides with the same number (rebus text + rebus picture) the one with the answer text
+ * is kept.
+ */
+function answerSlidesOf(slides: RawSlide[]): { slides: RawSlide[]; nums: string[] } {
+  const raw = slides.map((s) => numOf(s));
+  const inferred = raw.map((n, k) => {
+    if (n) return n;
+    const s = slides[k]!;
+    if (!s.hasText || isMediaOnly(s) || wordCount(s) < 3) return null;
+    const prev = k > 0 ? raw[k - 1] : null;
+    const next = k + 1 < raw.length ? raw[k + 1] : null;
+    if (next && Number(next) >= 2 && (prev ? Number(prev) === Number(next) - 2 : k === 0 || !hasNumberBefore(raw, k))) return String(Number(next) - 1);
+    if (!next && prev && k === raw.length - 1) return String(Number(prev) + 1);
+    return null;
+  });
+  const out: { slide: RawSlide; num: string }[] = [];
+  slides.forEach((s, k) => {
+    const num = inferred[k];
+    if (!num) return;
+    const last = out[out.length - 1];
+    if (last && last.num === num && hasMedia(s) !== hasMedia(last.slide)) {
+      if (hasMedia(last.slide)) last.slide = s;
+      return;
+    }
+    out.push({ slide: s, num });
+  });
+  return { slides: out.map((o) => o.slide), nums: out.map((o) => o.num) };
+}
+
+function hasNumberBefore(raw: (string | null)[], k: number): boolean {
+  return raw.slice(0, k).some((n) => n !== null);
+}
+
 /** Needleman–Wunsch alignment of questions to answer slides. */
-function align(qs: ItemDraft[], as: RawSlide[]): (number | null)[] {
+function align(qs: ItemDraft[], as: RawSlide[], aNums: string[]): (number | null)[] {
   const n = qs.length;
   const m = as.length;
   const GAP = -0.6;
+  const answerNum = new Map(as.map((a, k) => [a, aNums[k]]));
   const score = (q: ItemDraft, a: RawSlide) =>
-    (q.number === leadingNumber(a.text) ? 1 : -0.5) + 1.5 * similarity(q.text + " " + (q.bonusText ?? ""), a.text);
+    (q.number === answerNum.get(a) ? 1 : -0.5) + 1.5 * similarity(q.text + " " + (q.bonusText ?? ""), a.text);
   const dp = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = 1; i <= n; i++) dp[i]![0] = i * GAP;
   for (let j = 1; j <= m; j++) dp[0]![j] = j * GAP;
@@ -225,7 +354,7 @@ function align(qs: ItemDraft[], as: RawSlide[]): (number | null)[] {
 
 function sectionSimilarity(q: SectionDraft, a: Segment): number {
   const qt = q.items.filter((i) => i.kind === "question").map((i) => i.text).join(" ");
-  const at = a.slides.filter((s) => leadingNumber(s.text)).map((s) => s.text).join(" ");
+  const at = a.slides.filter((s) => numOf(s)).map((s) => s.text).join(" ");
   return similarity(qt, at);
 }
 
@@ -331,11 +460,10 @@ export function buildRound(
     const aSeg = a.segments[best]!;
     sec.answerSeparator = aSeg.separator;
     const qs = sec.items.filter((i) => i.kind === "question");
-    const aSlides = aSeg.slides.filter((s) => leadingNumber(s.text) !== null);
-    const map = align(qs, aSlides);
+    const { slides: aSlides, nums: aNums } = answerSlidesOf(aSeg.slides);
+    const map = align(qs, aSlides, aNums);
     const numCount = (list: (string | null)[], n: string | null) => list.filter((x) => x === n).length;
     const qNums = qs.map((x) => x.number);
-    const aNums = aSlides.map((x) => leadingNumber(x.text));
     qs.forEach((qi, k) => {
       const idx = map[k];
       const target = `${kind}:${si}:${sec.items.indexOf(qi)}`;
@@ -349,7 +477,7 @@ export function buildRound(
       const as = aSlides[idx]!;
       qi.answerSlide = as;
       const sim = similarity(qi.text + " " + (qi.bonusText ?? ""), as.text);
-      const sameNum = qi.number === leadingNumber(as.text);
+      const sameNum = qi.number === aNums[idx];
       const unique = numCount(qNums, qi.number) === 1 && numCount(aNums, qi.number) === 1;
       const pairSrc = `${src} ↔ ${as.file} · slajd ${as.index}`;
       if (sameNum && sim >= 0.5) {
@@ -364,7 +492,7 @@ export function buildRound(
         issues.push({ kind: "pair", severity: "warning", target, message: `Nejasan par za pitanje ${qi.number}: potvrdi ručno.`, source: pairSrc });
       } else {
         qi.pairConfidence = "low";
-        qi.pairReason = `različiti brojevi (${qi.number} ↔ ${leadingNumber(as.text)})`;
+        qi.pairReason = `različiti brojevi (${qi.number} ↔ ${aNums[idx]})`;
         issues.push({ kind: "pair", severity: "error", target, message: `Pitanje ${qi.number} je upareno sa odgovorom pod drugim brojem: potvrdi ili ispravi.`, source: pairSrc });
       }
       finishAnswer(qi, issues, target);
@@ -400,8 +528,42 @@ export function inferLetter(answers: string[]): { letter: string | null; share: 
   return { letter: best, share: total ? bestCount / total : 0 };
 }
 
+const KNOWN_SECTIONS = ["OPSTE ZNANJE", "GEOGRAFIJA", "KNJIZEVNOST", "MOZGALICE", "ISTORIJA", "OBLAST VECERI", "SPORT", "FILM", "MUZIKA"];
+const KNOWN_DISPLAY = ["OPŠTE ZNANJE", "GEOGRAFIJA", "KNJIŽEVNOST", "MOZGALICE", "ISTORIJA", "OBLAST VEČERI", "SPORT", "FILM", "MUZIKA"];
+
+/** The standard section name a section's own title slide names ("geografija", "Oblast večeri-mitologija"). */
+export function knownSectionName(title: string | null): string | null {
+  if (!title) return null;
+  const k = normKey(title.toUpperCase());
+  const i = KNOWN_SECTIONS.findIndex((n) => k === n || k.startsWith(n + " "));
+  return i >= 0 ? KNOWN_DISPLAY[i]! : null;
+}
+
+/**
+ * Section names listed on the "OBLASTI" slide. Some editions lay them out in two columns, so a line
+ * reads "OPŠTE ZNANJE ISTORIJA": the left column (first half) comes first, then the right one.
+ */
 export function sectionNamesFromSlide(lines: string[]): string[] {
-  return lines.slice(1).filter((l) => l.length > 1);
+  const rows = lines.slice(1).filter((l) => l.length > 1);
+  const left: string[] = [];
+  const right: string[] = [];
+  let twoColumns = false;
+  for (const row of rows) {
+    const words = row.trim().split(/\s+/);
+    let split = -1;
+    for (let k = 1; k < words.length && split < 0; k++) {
+      const a = normKey(words.slice(0, k).join(" ").toUpperCase());
+      const b = normKey(words.slice(k).join(" ").toUpperCase());
+      if (KNOWN_SECTIONS.includes(a) && KNOWN_SECTIONS.includes(b)) split = k;
+    }
+    if (split > 0) {
+      twoColumns = true;
+      left.push(words.slice(0, split).join(" "));
+      right.push(words.slice(split).join(" "));
+    } else if (twoColumns) right.push(row.trim()); // the longer column runs on below the pairs
+    else left.push(row.trim());
+  }
+  return twoColumns ? [...left, ...right] : rows;
 }
 
 export function namesEqual(a: string, b: string): boolean {

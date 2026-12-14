@@ -10,7 +10,7 @@ import { json, nowIso, tx } from "../db/db.ts";
 import { buildVariants } from "../game/matching.ts";
 import { readNotesLines, parseNotes, rulesFromNotes, type RuleDraft } from "./notes.ts";
 import { readDeck, type RawDeck, type RawMedia, type RawSlide } from "./pptx.ts";
-import { buildRound, inferLetter, sectionNamesFromSlide, type IssueDraft, type RoundDraft } from "./structure.ts";
+import { buildRound, inferLetter, knownSectionName, sectionNamesFromSlide, type IssueDraft, type RoundDraft } from "./structure.ts";
 import { normKey, fitsLetter } from "./text.ts";
 
 const MIME: Record<string, { mime: string; kind: "image" | "video" | "audio"; supported: boolean }> = {
@@ -276,6 +276,7 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
 
   const editionTitle = files.folderName;
   const [series, dateLabel] = editionTitle.split(/\s+-\s+/);
+  const letterQuiz = /na slovo/i.test(series ?? editionTitle);
   const firstFile = files.firstQ ? path.basename(files.firstQ) : "";
   const number = /^(\d+)\.\s*kviz/i.exec(firstFile)?.[1] ?? null;
   const slug = normKey(editionTitle).toLowerCase().replace(/ /g, "-");
@@ -324,15 +325,19 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
       round.sections.forEach((sec, si) => {
         const sKey = `${rKey}:${si}`;
         keepSections.push(sKey);
+        const listed = round.kind === "tiebreak" ? undefined : names[nameIdx++];
+        // A section's own title slide that names a standard section wins over the overview list.
         const name =
-          round.kind === "tiebreak" ? "Produžeci" : (names[nameIdx++] ?? sec.title ?? `Oblast ${si + 1}`);
-        const subtitle = round.kind !== "tiebreak" && sec.title && normKey(sec.title) !== normKey(name) ? sec.title : null;
+          round.kind === "tiebreak" ? "Produžeci" : (knownSectionName(sec.title) ?? listed ?? sec.title ?? `Oblast ${si + 1}`);
+        const subtitle = round.kind !== "tiebreak" && sec.title && normKey(sec.title.toUpperCase()) !== normKey(name.toUpperCase()) ? sec.title : null;
         const answers = sec.items.filter((i) => i.kind === "question" && i.answer).map((i) => i.answer!);
-        const { letter, share } = inferLetter(answers);
+        // Only "Kviz na slovo" has a section letter; other series ("Kviz nedeljom"…) have none.
+        const inferred = letterQuiz ? inferLetter(answers) : { letter: null, share: 0 };
+        const { letter, share } = inferred;
         // "Kviz na slovo": every answer in a section starts with the section letter. When the letter is
         // clear, an answer that does not fit it almost always means a wrongly paired answer slide.
         const letterRule = round.kind !== "tiebreak" && letter && share >= 0.7 ? letter : null;
-        if (letter && share < 0.7)
+        if (letter && share < 0.7 && round.kind !== "tiebreak")
           issues.push({
             kind: "letter",
             severity: "warning",
@@ -386,7 +391,7 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
                variants_json=excluded.variants_json, max_points=excluded.max_points, notes_json=excluded.notes_json, display_mode=excluded.display_mode,
                q_file=excluded.q_file, q_slide=excluded.q_slide, a_file=excluded.a_file, a_slide=excluded.a_slide,
                pair_confidence=excluded.pair_confidence, pair_status=excluded.pair_status, pair_reason=excluded.pair_reason,
-               layouts_json=excluded.layouts_json, answer_layout_json=excluded.answer_layout_json, attachments_json=excluded.attachments_json`,
+               layouts_json=excluded.layouts_json, answer_layout_json=excluded.answer_layout_json, attachments_json=excluded.attachments_json, retired=0`,
           ).run(
             sectionId, editionId, qKey, ii, it.kind, it.number, it.text, it.bonusText, answer, bonusAnswer,
             JSON.stringify(buildVariants(answer)), it.maxPoints, JSON.stringify(itemNotes), displayMode,
@@ -409,7 +414,8 @@ export function importEdition(db: DatabaseSync, dir: string): ImportResult {
       .all(editionId, ...keepQuestions) as { id: number; key: string }[];
     for (const s of stale) {
       const used = db.prepare("SELECT 1 FROM answers WHERE question_id=? UNION SELECT 1 FROM scores WHERE question_id=? LIMIT 1").get(s.id, s.id);
-      if (used) issues.push({ kind: "structure", severity: "warning", target: s.key, message: "Pitanje više ne postoji u izvoru, ali je korišćeno u igri — zadržano.", source: null });
+      // Kept for the history of games that used it, but no longer part of the edition.
+      if (used) db.prepare("UPDATE questions SET retired=1 WHERE id=?").run(s.id);
       else db.prepare("DELETE FROM questions WHERE id=?").run(s.id);
     }
     db.prepare(`DELETE FROM sections WHERE edition_id=? AND key NOT IN (${placeholders(keepSections.length)}) AND id NOT IN (SELECT section_id FROM questions)`).run(editionId, ...keepSections);

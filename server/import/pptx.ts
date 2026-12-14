@@ -122,6 +122,26 @@ interface Part {
   rels: Map<string, { target: string; type: string; external: boolean }>;
 }
 
+/**
+ * Some decks put the same logo or frame pictures on every slide. Those are decoration, not content:
+ * they stay in the reconstructed layout but no longer count as the slide's pictures, so heading and
+ * media-only slides are still recognised.
+ */
+function discountDecorations(slides: RawSlide[]): void {
+  const perSlide = slides.map(
+    (s) => new Set(s.elements.filter((e) => e.kind === "image" && e.media?.zipPath).map((e) => e.media!.zipPath!)),
+  );
+  const seen = new Map<string, number>();
+  for (const set of perSlide) for (const p of set) seen.set(p, (seen.get(p) ?? 0) + 1);
+  const threshold = Math.max(4, slides.length * 0.5);
+  const decor = new Set([...seen].filter(([, n]) => n >= threshold).map(([p]) => p));
+  if (!decor.size) return;
+  slides.forEach((s) => {
+    const n = s.elements.filter((e) => e.kind === "image" && e.media?.zipPath && decor.has(e.media.zipPath)).length;
+    s.pictures = Math.max(0, s.pictures - n);
+  });
+}
+
 export function readDeck(absFile: string, displayName: string): RawDeck {
   const zip = unzipSync(new Uint8Array(fs.readFileSync(absFile)), {
     // Media are read lazily from this map; keep everything.
@@ -474,6 +494,8 @@ export function readDeck(absFile: string, displayName: string): RawDeck {
       audios,
     });
   });
+
+  discountDecorations(slides);
 
   return {
     file: displayName,

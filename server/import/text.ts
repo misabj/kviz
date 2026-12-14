@@ -130,8 +130,8 @@ export function leadingNumber(s: string): string | null {
   return m ? m[1]! : null;
 }
 
-/** Music rounds number their slides as "PESMA BROJ 3" / "PJESMA 3" instead of "3.". */
-const NAMED_NUMBER = /^\s*(?:PESMA|PJESMA|ПЕСМА|PITANJE|ПИТАЊЕ)\s+(?:BROJ\s+|БРОЈ\s+)?(\d{1,2})(?![\d.,])/iu;
+/** Music and rebus rounds number their slides as "PESMA BROJ 3" / "REBUS BROJ 3" instead of "3.". */
+const NAMED_NUMBER = /^\s*(?:PESMA|PJESMA|ПЕСМА|PITANJE|ПИТАЊЕ|REBUS|РЕБУС)\s+(?:BROJ\s+|БРОЈ\s+)?(\d{1,2})(?![\d.,])/iu;
 
 export function stripLeadingNumber(s: string): string {
   return s.replace(/^\s*\d{1,2}\s*[.)]\s*/, "");

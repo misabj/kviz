@@ -82,6 +82,18 @@ export function ScreenApp({ code }: { code: string }) {
     setAudioPlaying(false);
   }, [stale]);
 
+  // Arrow keys step the flow from the TV too, when the host is signed in on this browser
+  // (the server refuses otherwise). Held keys and modified presses are ignored.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === "ArrowRight") void emit("screen:step", { dir: "next" });
+      if (e.key === "ArrowLeft") void emit("screen:step", { dir: "prev" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const model = useMemo(() => (view ? { ...stageModelFromPublic(view, now), playingAudio: audioPlaying } : null), [view, now, audioPlaying]);
 
   if (closed) return <Center>Soba je zatvorena.</Center>;

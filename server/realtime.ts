@@ -194,6 +194,14 @@ export function attachRealtime(http: HttpServer): { notify: (code: string) => vo
       ack?.({ ok: true });
     });
 
+    // The TV screen may step the flow with the arrow keys, but only in a browser where the host is signed in.
+    on("screen:step", (p, ack) => {
+      if (s.data.role !== "screen" || !s.data.code || !isHostCookie(socket.handshake.headers.cookie)) throw new GameError("Samo voditelj.");
+      const { dir } = z.object({ dir: z.enum(["next", "prev"]) }).parse(p);
+      hostAction(s.data.code, { type: dir });
+      ack?.({ ok: true });
+    });
+
     socket.on("disconnect", () => {
       if (s.data.code) notify(s.data.code);
     });

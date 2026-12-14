@@ -35,9 +35,9 @@ export function listEditions(db: DatabaseSync): EditionSummary[] {
   const rows = db
     .prepare(
       `SELECT e.*,
-        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.kind='question') AS qn,
+        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.kind='question' AND q.retired=0) AS qn,
         (SELECT COUNT(*) FROM import_issues i WHERE i.edition_id=e.id AND i.severity <> 'info') AS issues,
-        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.pair_status='review') AS review
+        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.pair_status='review' AND q.retired=0) AS review
        FROM editions e ORDER BY e.imported_at DESC`,
     )
     .all() as Row[];
@@ -67,16 +67,16 @@ export function loadEdition(db: DatabaseSync, id: number): EditionFull | null {
   const e = db
     .prepare(
       `SELECT e.*,
-        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.kind='question') AS qn,
+        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.kind='question' AND q.retired=0) AS qn,
         (SELECT COUNT(*) FROM import_issues i WHERE i.edition_id=e.id AND i.severity <> 'info') AS issues,
-        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.pair_status='review') AS review
+        (SELECT COUNT(*) FROM questions q WHERE q.edition_id=e.id AND q.pair_status='review' AND q.retired=0) AS review
        FROM editions e WHERE e.id=?`,
     )
     .get(id) as Row | undefined;
   if (!e) return null;
   const rounds = db.prepare("SELECT * FROM rounds WHERE edition_id=? ORDER BY ord").all(id) as Row[];
   const sections = db.prepare("SELECT * FROM sections WHERE edition_id=? ORDER BY ord").all(id) as Row[];
-  const questions = db.prepare("SELECT * FROM questions WHERE edition_id=? ORDER BY ord").all(id) as Row[];
+  const questions = db.prepare("SELECT * FROM questions WHERE edition_id=? AND retired=0 ORDER BY ord").all(id) as Row[];
   const qBySection = new Map<number, QuestionFull[]>();
   for (const q of questions) {
     const att = json<{ attachments: Attachment[]; playable: PlayableMedia[] }>(q.attachments_json as string, { attachments: [], playable: [] });
@@ -114,6 +114,8 @@ export function loadEdition(db: DatabaseSync, id: number): EditionFull | null {
   for (const list of qBySection.values()) labelRepeatedNumbers(list);
   const secByRound = new Map<number, SectionFull[]>();
   for (const s of sections) {
+    // A section left over from an older import holds only retired questions: not part of the edition.
+    if (!qBySection.has(Number(s.id))) continue;
     const full: SectionFull = {
       id: Number(s.id),
       key: String(s.key),
