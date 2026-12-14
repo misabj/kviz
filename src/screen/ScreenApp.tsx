@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize, Volume2 } from "lucide-react";
+import { Clapperboard, Maximize, Volume2 } from "lucide-react";
 import type { PublicView } from "../../shared/types";
 import { timerSecondsLeft } from "../../shared/display";
 import { roomMediaUrl } from "../lib/api";
@@ -98,11 +98,37 @@ export function ScreenApp({ code }: { code: string }) {
     setAudioPlaying(false);
   }, [stale]);
 
+  // The clips of the question on screen, for the TV's own keys.
+  const qview = view?.view;
+  const currentQid = qview && (qview.type === "item" || qview.type === "reveal") ? qview.questionId : null;
+  const clips = useMemo(
+    () => (currentQid !== null && view ? (view.questions[currentQid]?.playable ?? []).filter((p) => p.supported) : []),
+    [currentQid, view],
+  );
+  const keyState = useRef({ clips, active });
+  keyState.current = { clips, active };
+
   // Arrow keys step the flow from the TV too, when the host is signed in on this browser
   // (the server refuses otherwise). Held keys and modified presses are ignored.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const { clips: list, active: cur } = keyState.current;
+      // Enter plays the question's clip, or pauses / resumes the one showing; 1–9 pick among several.
+      const pick = e.key === "Enter" ? (list.find((c) => c.mediaId === cur?.id) ?? list[0]) : /^[1-9]$/.test(e.key) ? list[Number(e.key) - 1] : undefined;
+      if (pick) {
+        e.preventDefault();
+        const el = cur?.id === pick.mediaId ? (cur.kind === "video" ? videoRef.current : audioRef.current) : null;
+        void emit("screen:media", { mediaId: pick.mediaId, action: el && !el.paused ? "pause" : "play" });
+        return;
+      }
+      if (e.key === "Backspace" && cur) {
+        e.preventDefault();
+        void emit("screen:media", { mediaId: cur.id, action: "stop" });
+        return;
+      }
+      // Moving on closes a clip left on screen.
+      if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && cur) void emit("screen:media", { mediaId: cur.id, action: "stop" });
       if (e.key === "ArrowRight") void emit("screen:step", { dir: "next" });
       if (e.key === "ArrowLeft") void emit("screen:step", { dir: "prev" });
       // Space pauses the countdown and resumes it.
@@ -135,6 +161,12 @@ export function ScreenApp({ code }: { code: string }) {
             preload="auto"
             onEnded={() => setActive(null)}
           />
+        )}
+        {clips.length > 0 && !active && (
+          <div className="pointer-events-none absolute bottom-4 left-4 flex items-center gap-2 rounded-full bg-black/40 px-4 py-1.5 text-sm text-chalk-dim">
+            <Clapperboard className="h-4 w-4" aria-hidden />
+            Enter{clips.length > 1 ? ` · 1–${clips.length}` : ""}
+          </div>
         )}
         {active?.kind === "audio" && (
           <audio

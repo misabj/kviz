@@ -203,6 +203,14 @@ export function attachRealtime(http: HttpServer): { notify: (code: string) => vo
       ack?.({ ok: true });
     });
 
+    // The TV plays the current question's clip itself (Enter), so the host need not leave it.
+    on("screen:media", (p, ack) => {
+      if (s.data.role !== "screen" || !s.data.code || !isHostCookie(socket.handshake.headers.cookie)) throw new GameError("Samo voditelj.");
+      const { mediaId, action } = z.object({ mediaId: z.number().int(), action: z.enum(["play", "pause", "stop"]) }).parse(p);
+      hostAction(s.data.code, { type: "media", mediaId, action });
+      ack?.({ ok: true });
+    });
+
     socket.on("disconnect", () => {
       if (s.data.code) notify(s.data.code);
     });
