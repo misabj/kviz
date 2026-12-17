@@ -369,4 +369,15 @@ export interface HostView {
   suggestions: Suggestion[];
   standings: ScoreboardSnapshot;
   serverNow: number;
+  /** What the open TV pages report, so the host sees whether a play command lands. */
+  tv?: TvStatus;
+}
+
+export interface TvStatus {
+  /** TV pages open for this room. */
+  open: number;
+  /** At least one was clicked ("Uključi ekran"), so it may play sound. */
+  armed: boolean;
+  /** The clip on a TV and whether it is playing. */
+  media: { mediaId: number; playing: boolean } | null;
 }

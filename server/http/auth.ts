@@ -17,9 +17,29 @@ export function parseCookies(header: string | undefined): Record<string, string>
 }
 
 export function isHostCookie(cookieHeader: string | undefined): boolean {
-  const token = parseCookies(cookieHeader)[HOST_COOKIE];
-  if (!token) return false;
+  return isHostToken(parseCookies(cookieHeader)[HOST_COOKIE]);
+}
+
+/** A host session token, from the cookie (web) or sent by the mobile app. */
+export function isHostToken(token: unknown): boolean {
+  if (typeof token !== "string" || !token || token.length > 200) return false;
   return !!db().prepare("SELECT 1 FROM host_sessions WHERE token_hash=?").get(sha(token));
+}
+
+/** Token of the mobile app: "Authorization: Bearer <token>". The web uses the cookie. */
+export function bearerToken(authorization: string | undefined): string | undefined {
+  const m = /^Bearer\s+(\S+)$/i.exec(authorization ?? "");
+  return m?.[1];
+}
+
+/** Host signed in on the web (cookie) or in the mobile app (bearer token). */
+export function isHostRequest(req: Pick<Request, "headers">): boolean {
+  return isHostCookie(req.headers.cookie) || isHostToken(bearerToken(req.headers.authorization));
+}
+
+/** Socket handshake of a host: the web sends the cookie, the mobile app its token in `auth.token`. */
+export function isHostHandshake(h: { headers: { cookie?: string }; auth?: Record<string, unknown> }): boolean {
+  return isHostCookie(h.headers.cookie) || isHostToken(h.auth?.token);
 }
 
 export function checkPassword(given: string): boolean {
@@ -29,20 +49,26 @@ export function checkPassword(given: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-export function createSession(res: Response, secure = false): void {
+/** Stores a new host session and returns its token. */
+export function newSessionToken(): string {
   const token = crypto.randomBytes(32).toString("base64url");
   db().prepare("INSERT INTO host_sessions (token_hash, created_at) VALUES (?,?)").run(sha(token), nowIso());
+  return token;
+}
+
+export function createSession(res: Response, secure = false): void {
+  const token = newSessionToken();
   res.cookie(HOST_COOKIE, token, { httpOnly: true, secure, sameSite: "strict", path: "/", maxAge: 1000 * 60 * 60 * 24 * 30 });
 }
 
 export function destroySession(req: Request, res: Response): void {
-  const token = parseCookies(req.headers.cookie)[HOST_COOKIE];
+  const token = parseCookies(req.headers.cookie)[HOST_COOKIE] ?? bearerToken(req.headers.authorization);
   if (token) db().prepare("DELETE FROM host_sessions WHERE token_hash=?").run(sha(token));
   res.clearCookie(HOST_COOKIE, { path: "/" });
 }
 
 export function requireHost(req: Request, res: Response, next: NextFunction): void {
-  if (!isHostCookie(req.headers.cookie)) {
+  if (!isHostRequest(req)) {
     res.status(401).json({ error: "Potrebna je prijava voditelja." });
     return;
   }

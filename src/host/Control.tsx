@@ -25,7 +25,7 @@ import {
   Unlock,
   Users,
 } from "lucide-react";
-import type { EditionFull, HostView, Presenter, PublicQuestion, QuestionFull, ScoreboardSnapshot, Step } from "../../shared/types";
+import type { EditionFull, HostView, Presenter, PublicQuestion, QuestionFull, ScoreboardSnapshot, Step, TvStatus } from "../../shared/types";
 import { timerSecondsLeft } from "../../shared/display";
 import { savePresenter, savedPresenter } from "../lib/presenter";
 import { api, roomMediaUrl } from "../lib/api";
@@ -281,7 +281,7 @@ export function Control({ code, navigate }: { code: string; navigate: (to: strin
               {curQ.playable.length > 0 && (
                 <div className="mt-3 flex flex-col gap-2">
                   {curQ.playable.map((p) => (
-                    <MediaControls key={p.mediaId} code={code} item={p} act={act} />
+                    <MediaControls key={p.mediaId} code={code} item={p} act={act} tv={view.tv} />
                   ))}
                 </div>
               )}
@@ -973,7 +973,7 @@ function furthestStep(steps: Step[], st: HostView["state"]): number {
  * Media for the current question. "Pusti" plays it on the TV screen (the room's sound system);
  * "Ovde" plays it on the host's own device, for when no TV page is open.
  */
-function MediaControls({ code, item, act }: { code: string; item: PublicQuestion["playable"][number]; act: (a: Record<string, unknown>) => unknown }) {
+function MediaControls({ code, item, act, tv }: { code: string; item: PublicQuestion["playable"][number]; act: (a: Record<string, unknown>) => unknown; tv?: TvStatus }) {
   const [local, setLocal] = useState(false);
   const label = item.kind === "audio" ? "Pesma" : "Snimak";
   if (!item.supported) {
@@ -999,9 +999,7 @@ function MediaControls({ code, item, act }: { code: string; item: PublicQuestion
           <Headphones className="h-4 w-4" aria-hidden /> {local ? "Sakrij" : "Pusti ovde"}
         </button>
       </div>
-      <p className="m-0 px-1 text-xs text-chalk-dim">
-        {label} se čuje na TV ekranu — otvorite ga i kliknite „Uključi ekran“. Bez TV-a pustite je ovde.
-      </p>
+      <TvMediaStatus tv={tv} mediaId={item.mediaId} label={label} />
       {local &&
         (item.kind === "audio" ? (
           <audio src={roomMediaUrl(code, item.mediaId)} controls autoPlay className="w-full" />
@@ -1009,6 +1007,26 @@ function MediaControls({ code, item, act }: { code: string; item: PublicQuestion
           <video src={roomMediaUrl(code, item.mediaId)} controls autoPlay playsInline className="max-h-64 w-full rounded-lg bg-black" />
         ))}
     </div>
+  );
+}
+
+/** Whether a "Pusti na TV-u" lands: a TV page is open, was clicked, and what it plays now. */
+function TvMediaStatus({ tv, mediaId, label }: { tv?: TvStatus; mediaId: number; label: string }) {
+  const [text, tone] = !tv
+    ? [`${label} se čuje na TV ekranu — otvorite ga i kliknite „Uključi ekran“. Bez TV-a pustite je ovde.`, "text-chalk-dim"]
+    : tv.open === 0
+      ? ["TV ekran nije otvoren — kliknite „Otvori TV ekran“ gore desno, ili pustite ovde.", "text-mat"]
+      : !tv.armed
+        ? ["TV ekran je otvoren, ali nije uključen — na njemu kliknite „Uključi ekran“.", "text-mat"]
+        : tv.media?.mediaId === mediaId
+          ? tv.media.playing
+            ? [`▶ ${label} svira na TV-u.`, "text-brass"]
+            : [`❚❚ ${label} je ${label === "Pesma" ? "pauzirana" : "pauziran"} na TV-u.`, "text-chalk"]
+          : ["TV je spreman.", "text-chalk-dim"];
+  return (
+    <p className={`m-0 px-1 text-xs font-semibold ${tone}`} role="status">
+      {text}
+    </p>
   );
 }
 

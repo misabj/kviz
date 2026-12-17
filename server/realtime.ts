@@ -2,7 +2,8 @@
 import type { Server as HttpServer } from "node:http";
 import { Server, type Socket } from "socket.io";
 import { z } from "zod";
-import { isHostCookie } from "./http/auth.ts";
+import type { TvStatus } from "../shared/types.ts";
+import { isHostHandshake } from "./http/auth.ts";
 import {
   GameError,
   getRoom,
@@ -19,6 +20,8 @@ import {
 
 interface SocketData {
   role?: "host" | "screen" | "team";
+  /** Reported by a TV page. */
+  tv?: { armed: boolean; mediaId: number | null; playing: boolean };
   code?: string;
   teamId?: number;
 }
@@ -98,10 +101,17 @@ export function attachRealtime(http: HttpServer): { notify: (code: string) => vo
       return;
     }
     let pub: ReturnType<typeof publicView> | null = null;
-    let host: ReturnType<typeof hostView> | null = null;
+    let host: (ReturnType<typeof hostView> & { tv: TvStatus }) | null = null;
+    const screens = sockets.filter((s) => s.data.role === "screen");
+    const playing = screens.find((s) => s.data.tv?.mediaId != null && s.data.tv.playing) ?? screens.find((s) => s.data.tv?.mediaId != null);
+    const tv: TvStatus = {
+      open: screens.length,
+      armed: screens.some((s) => s.data.tv?.armed),
+      media: playing?.data.tv?.mediaId != null ? { mediaId: playing.data.tv.mediaId, playing: playing.data.tv.playing } : null,
+    };
     for (const s of sockets) {
       try {
-        if (s.data.role === "host") s.emit("view" as never, (host ??= hostView(code, connected)) as never);
+        if (s.data.role === "host") s.emit("view" as never, (host ??= { ...hostView(code, connected), tv }) as never);
         else if (s.data.role === "screen") s.emit("view" as never, (pub ??= publicView(code, connected)) as never);
         else if (s.data.role === "team" && s.data.teamId) s.emit("view" as never, teamView(code, s.data.teamId, connected) as never);
       } catch (err) {
@@ -147,7 +157,7 @@ export function attachRealtime(http: HttpServer): { notify: (code: string) => vo
       }) as never);
 
     on("host:join", (p, ack) => {
-      if (!isHostCookie(socket.handshake.headers.cookie)) throw new GameError("Potrebna je prijava voditelja.");
+      if (!isHostHandshake(socket.handshake)) throw new GameError("Potrebna je prijava voditelja.");
       const code = codeSchema.parse((p as { code: string }).code);
       if (!getRoom(code)) throw new GameError("Soba ne postoji ili je zatvorena.");
       enter(s, code, "host");
@@ -190,22 +200,29 @@ export function attachRealtime(http: HttpServer): { notify: (code: string) => vo
     });
 
     on("host:action", (p, ack) => {
-      if (s.data.role !== "host" || !s.data.code || !isHostCookie(socket.handshake.headers.cookie)) throw new GameError("Samo voditelj.");
+      if (s.data.role !== "host" || !s.data.code || !isHostHandshake(socket.handshake)) throw new GameError("Samo voditelj.");
       hostAction(s.data.code, hostActionSchema.parse(p));
       ack?.({ ok: true });
     });
 
     // The TV screen may step the flow with the arrow keys, but only in a browser where the host is signed in.
     on("screen:step", (p, ack) => {
-      if (s.data.role !== "screen" || !s.data.code || !isHostCookie(socket.handshake.headers.cookie)) throw new GameError("Samo voditelj.");
+      if (s.data.role !== "screen" || !s.data.code || !isHostHandshake(socket.handshake)) throw new GameError("Samo voditelj.");
       const { dir } = z.object({ dir: z.enum(["next", "prev", "timer"]) }).parse(p);
       hostAction(s.data.code, dir === "timer" ? { type: "timerToggle" } : { type: dir });
       ack?.({ ok: true });
     });
 
+    on("screen:status", (p, ack) => {
+      if (s.data.role !== "screen" || !s.data.code) throw new GameError("Niste TV ekran.");
+      s.data.tv = z.object({ armed: z.boolean(), mediaId: z.number().int().nullable(), playing: z.boolean() }).parse(p);
+      notify(s.data.code);
+      ack?.({ ok: true });
+    });
+
     // The TV plays the current question's clip itself (Enter), so the host need not leave it.
     on("screen:media", (p, ack) => {
-      if (s.data.role !== "screen" || !s.data.code || !isHostCookie(socket.handshake.headers.cookie)) throw new GameError("Samo voditelj.");
+      if (s.data.role !== "screen" || !s.data.code || !isHostHandshake(socket.handshake)) throw new GameError("Samo voditelj.");
       const { mediaId, action } = z.object({ mediaId: z.number().int(), action: z.enum(["play", "pause", "stop"]) }).parse(p);
       hostAction(s.data.code, { type: "media", mediaId, action });
       ack?.({ ok: true });

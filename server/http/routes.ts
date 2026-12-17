@@ -10,7 +10,7 @@ import { invalidateEdition, listEditions, loadEdition } from "../game/edition.ts
 import { closeRoom, createRoom, getRoom, joinUrl, listRooms, mediaAllowedForRoom, refreshRoomsForEdition } from "../game/room.ts";
 import { importEdition, saveCorrection } from "../import/importer.ts";
 import { normKey } from "../import/text.ts";
-import { checkPassword, createSession, destroySession, isHostCookie, requireHost, requireJson } from "./auth.ts";
+import { checkPassword, createSession, destroySession, isHostRequest, newSessionToken, requireHost, requireJson } from "./auth.ts";
 import { pickMediaFile } from "./media.ts";
 
 export const api = Router();
@@ -46,13 +46,15 @@ api.post("/host/login", (req, res) => {
   const ip = clientKey(req);
   const a = loginAttempts.get(ip);
   if (a && a.until > Date.now()) return bad(res, new Error("Previše pokušaja. Sačekaj minut."), 429);
-  const body = z.object({ password: z.string().max(200) }).safeParse(req.body);
+  const body = z.object({ password: z.string().max(200), client: z.literal("app").optional() }).safeParse(req.body);
   if (!body.success || !checkPassword(body.data.password)) {
     const n = (a?.n ?? 0) + 1;
     loginAttempts.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
     return bad(res, new Error(config.hostPassword ? "Pogrešna lozinka." : "HOST_PASSWORD nije podešen u .env."), 401);
   }
   loginAttempts.delete(ip);
+  // The mobile app keeps the token itself (secure storage) and sends it as a bearer token.
+  if (body.data.client === "app") return void res.json({ ok: true, token: newSessionToken() });
   createSession(res, req.headers["x-forwarded-proto"] === "https");
   res.json({ ok: true });
 });
@@ -62,7 +64,7 @@ api.post("/host/logout", (req, res) => {
   res.json({ ok: true });
 });
 
-api.get("/host/me", (req, res) => res.json({ host: isHostCookie(req.headers.cookie) }));
+api.get("/host/me", (req, res) => res.json({ host: isHostRequest(req) }));
 
 // ---------- Archive & import ----------
 
@@ -238,7 +240,7 @@ api.get("/rooms/:code/media/:id", (req, res) => {
   try {
     const id = idParam(req);
     const code = String(req.params.code).toUpperCase();
-    if (!isHostCookie(req.headers.cookie) && !mediaAllowedForRoom(code, id)) return bad(res, new Error("Medij još nije prikazan."), 403);
+    if (!isHostRequest(req) && !mediaAllowedForRoom(code, id)) return bad(res, new Error("Medij još nije prikazan."), 403);
     sendMedia(req, res, id);
   } catch (err) {
     bad(res, err);

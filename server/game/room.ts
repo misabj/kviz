@@ -44,8 +44,8 @@ export function initRooms(db: DatabaseSync, onChange: (code: string) => void): v
   database = db;
   notify = onChange;
   rooms.clear();
-  closeStaleRooms();
-  setInterval(closeStaleRooms, 60 * 60 * 1000).unref();
+  housekeeping();
+  setInterval(housekeeping, 60 * 60 * 1000).unref();
   // Resume timers of open rooms after a server restart.
   for (const r of db.prepare("SELECT code FROM rooms WHERE status='open'").all() as { code: string }[]) {
     const room = getRoom(r.code);
@@ -140,6 +140,24 @@ const ROOM_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 export function closeStaleRooms(): void {
   const cutoff = new Date(Date.now() - ROOM_MAX_AGE_MS).toISOString();
   for (const r of database.prepare("SELECT code FROM rooms WHERE status='open' AND created_at < ?").all(cutoff) as { code: string }[]) closeRoom(r.code);
+}
+
+/** Played games are kept this long (see the privacy policy, public/privatnost.html), then deleted. */
+export const ROOM_KEEP_DAYS = 30;
+
+/**
+ * Deletes closed rooms older than ROOM_KEEP_DAYS together with their teams, answers, scores,
+ * jokers and score log (ON DELETE CASCADE). Returns the number of rooms deleted.
+ */
+export function purgeOldRooms(now = Date.now()): number {
+  const cutoff = new Date(now - ROOM_KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  return Number(database.prepare("DELETE FROM rooms WHERE status='closed' AND created_at < ?").run(cutoff).changes);
+}
+
+function housekeeping(): void {
+  closeStaleRooms();
+  const n = purgeOldRooms();
+  if (n) console.log(`Obrisano starih soba (starijih od ${ROOM_KEEP_DAYS} dana): ${n}`);
 }
 
 /** Starts the same room over: answers, scores and jokers are cleared, teams stay joined, rules are kept. */

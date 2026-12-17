@@ -141,6 +141,17 @@ export function ScreenApp({ code }: { code: string }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Tell the host what this TV is doing, so "Pusti na TV-u" visibly lands (or why it does not).
+  const [clipPlaying, setClipPlaying] = useState(false);
+  useEffect(() => setClipPlaying(false), [active?.id]);
+  const hasView = view !== null;
+  useEffect(() => {
+    if (!hasView || !connected) return;
+    // A moment after (re)joining, so the server already knows this socket is the TV.
+    const t = setTimeout(() => void emit("screen:status", { armed, mediaId: active?.id ?? null, playing: active ? clipPlaying : false }), 300);
+    return () => clearTimeout(t);
+  }, [armed, active, clipPlaying, connected, hasView]);
+
   const model = useMemo(() => (view ? { ...stageModelFromPublic(view, now), playingAudio: audioPlaying } : null), [view, now, audioPlaying]);
 
   if (closed) return <Center>Soba je zatvorena.</Center>;
@@ -159,7 +170,12 @@ export function ScreenApp({ code }: { code: string }) {
             className="absolute inset-0 h-full w-full bg-black object-contain"
             playsInline
             preload="auto"
-            onEnded={() => setActive(null)}
+            onPlay={() => setClipPlaying(true)}
+            onPause={() => setClipPlaying(false)}
+            onEnded={() => {
+              setClipPlaying(false);
+              setActive(null);
+            }}
           />
         )}
         {clips.length > 0 && !active && (
@@ -174,10 +190,17 @@ export function ScreenApp({ code }: { code: string }) {
             key={active.id}
             src={mediaUrl(active.id)}
             preload="auto"
-            onPlay={() => setAudioPlaying(true)}
-            onPause={() => setAudioPlaying(false)}
+            onPlay={() => {
+              setAudioPlaying(true);
+              setClipPlaying(true);
+            }}
+            onPause={() => {
+              setAudioPlaying(false);
+              setClipPlaying(false);
+            }}
             onEnded={() => {
               setAudioPlaying(false);
+              setClipPlaying(false);
               setActive(null);
             }}
           />

@@ -8,3 +8,4 @@ data-test/
 .playwright-mcp/
 logs/
 deploy/
+tsconfig.tsbuildinfo
